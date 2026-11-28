@@ -1,0 +1,29 @@
+{
+  "name": "contract-game-rov",
+  "version": "1.0.0",
+  "description": "ระบบออกใบสัญญาซื้อขายและยืนยันตัวตนผ่อนชำระไอดีเกม RoV พร้อมลายเซ็นอิเล็กทรอนิกส์และบันทึก IP Address",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WapPieMM/ContractGameROV.git"
+  },
+  "keywords": [
+    "rov",
+    "contract",
+    "installment",
+    "e-signature",
+    "game-account"
+  ],
+  "type": "commonjs",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "html2canvas": "^1.4.1",
+    "jspdf": "^4.2.1"
+  }
+}

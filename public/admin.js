@@ -1,0 +1,579 @@
+(function () {
+  const {
+    esc,
+    fmtMoney,
+    fmtThaiDateTime,
+    statusLabel,
+    renderContractDocumentHtml,
+    exportContractPng,
+    exportContractPdf,
+    showToast
+  } = window.ContractRenderer;
+
+  const state = {
+    token: localStorage.getItem('rov_admin_token') || '',
+    shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
+    activeContractDetail: null
+  };
+
+  const loginView = document.getElementById('admin-login-view');
+  const workspaceView = document.getElementById('admin-workspace-view');
+  const logoutBtn = document.getElementById('btn-admin-logout');
+
+  async function apiFetch(url, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (state.token) {
+      headers.Authorization = `Bearer ${state.token}`;
+    }
+    if (options.body && !headers['Content-Type']) {
+      headers['Content-Type'] = 'application/json';
+    }
+    const res = await fetch(url, { ...options, headers });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      showLogin();
+      throw new Error(data.error || 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+    }
+    if (!res.ok) {
+      throw new Error(data.error || 'เกิดข้อผิดพลาดจากเซิร์ฟเวอร์');
+    }
+    return data;
+  }
+
+  function showLogin() {
+    workspaceView.classList.add('hidden');
+    logoutBtn.classList.add('hidden');
+    loginView.classList.remove('hidden');
+  }
+
+  function showWorkspace() {
+    loginView.classList.add('hidden');
+    workspaceView.classList.remove('hidden');
+    logoutBtn.classList.remove('hidden');
+  }
+
+  function statusPillHtml(status) {
+    const cls = {
+      pending: 'status-pending',
+      signed: 'status-signed',
+      completed: 'status-completed',
+      defaulted: 'status-defaulted'
+    }[status] || 'status-pending';
+    return `<span class="status-pill ${cls}">${esc(statusLabel(status))}</span>`;
+  }
+
+  // --- Tabs ---
+  function switchTab(tabName) {
+    document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+    document.getElementById('tab-panel-contracts').classList.toggle('hidden', tabName !== 'contracts');
+    document.getElementById('tab-panel-create').classList.toggle('hidden', tabName !== 'create');
+    document.getElementById('tab-panel-settings').classList.toggle('hidden', tabName !== 'settings');
+
+    if (tabName === 'contracts') {
+      loadStatsAndContracts();
+    } else if (tabName === 'settings') {
+      loadSettings();
+    }
+  }
+
+  // --- Stats & Contracts Table ---
+  async function loadStatsAndContracts() {
+    try {
+      const [stats, list] = await Promise.all([
+        apiFetch('/api/admin/stats'),
+        apiFetch(`/api/admin/contracts?q=${encodeURIComponent(document.getElementById('search-contracts-input').value.trim())}&status=${encodeURIComponent(document.getElementById('filter-status-select').value)}`)
+      ]);
+
+      document.getElementById('stat-total').textContent = stats.total;
+      document.getElementById('stat-pending').textContent = stats.pending;
+      document.getElementById('stat-signed').textContent = stats.signed;
+      document.getElementById('stat-completed').textContent = stats.completed;
+      document.getElementById('stat-dup-ip').textContent = stats.duplicate_ip_groups;
+
+      const dbBadge = document.getElementById('db-mode-badge');
+      if (dbBadge) {
+        dbBadge.classList.remove('hidden', 'status-pending', 'status-completed');
+        if (stats.storage_mode === 'supabase') {
+          dbBadge.classList.add('status-completed');
+          dbBadge.textContent = '● Supabase Connected';
+        } else {
+          dbBadge.classList.add('status-pending');
+          dbBadge.textContent = '● Demo Storage (ยังไม่ได้ผูก Supabase)';
+        }
+      }
+
+      renderContractsTable(list.contracts || []);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderContractsTable(rows) {
+    const tbody = document.getElementById('contracts-tbody');
+    if (!rows.length) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="6" style="text-align:center;padding:2.25rem;color:var(--ink-muted);">
+            ยังไม่มีรายการใบสัญญาในหมวดนี้ กดปุ่ม <strong>"+ ออกลิงก์สัญญาใหม่"</strong> เพื่อเริ่มต้น
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = rows.map((c) => {
+      const shareUrl = `${window.location.origin}/c/${c.token}`;
+      const effectiveIp = c.public_ip && c.public_ip !== c.signed_ip
+        ? `${c.signed_ip} (${c.public_ip})`
+        : (c.signed_ip || '-');
+
+      const riskBadges = [];
+      if (Number(c.same_ip_count) > 0) {
+        riskBadges.push(`<span class="risk-tag">⚠ IP ซ้ำกับอีก ${c.same_ip_count} สัญญา</span>`);
+      }
+      if (Number(c.same_phone_count) > 0) {
+        riskBadges.push(`<span class="risk-tag">⚠ เบอร์โทรซ้ำ ${c.same_phone_count} สัญญา</span>`);
+      }
+
+      const dealText = (c.account_code || Number(c.total_price) > 0)
+        ? `
+          <div style="font-weight:600;">${esc(c.account_code || c.game_name)}</div>
+          <div style="font-size:0.79rem;color:var(--ink-secondary);">
+            รวม ฿${fmtMoney(c.total_price)} • ค้าง ฿${fmtMoney(c.remaining_balance)} (${c.paid_installments || 0}/${c.installment_count || 1} งวด)
+          </div>
+        `
+        : '<span style="color:var(--ink-muted);font-size:0.82rem;">แบบฟอร์มยืนยันตัวตนทั่วไป</span>';
+
+      const buyerText = c.buyer_fullname
+        ? `
+          <div style="font-weight:600;">${esc(c.buyer_fullname)} (${esc(c.buyer_nickname || '-')})</div>
+          <div style="font-size:0.79rem;color:var(--ink-secondary);">${esc(c.buyer_phone)} • ${esc(c.buyer_contact_channel)}</div>
+          ${riskBadges.join(' ')}
+        `
+        : '<span style="color:var(--ink-muted);font-size:0.82rem;">รอลูกค้าเปิดลิงก์กรอกข้อมูล</span>';
+
+      return `
+        <tr>
+          <td>
+            <div style="font-family:var(--font-mono);font-weight:600;font-size:0.84rem;">${esc(c.contract_no)}</div>
+            <div style="font-size:0.76rem;color:var(--ink-muted);">${esc(fmtThaiDateTime(c.signed_at || c.created_at))}</div>
+          </td>
+          <td>${dealText}</td>
+          <td>${buyerText}</td>
+          <td>
+            <div style="font-family:var(--font-mono);font-size:0.81rem;font-weight:600;color:var(--brand-navy);">${esc(effectiveIp)}</div>
+            <div style="font-size:0.75rem;color:var(--ink-muted);">${esc(c.device_summary || `บันทึก ${c.log_count || 0} เหตุการณ์`)}</div>
+          </td>
+          <td>${statusPillHtml(c.status)}</td>
+          <td>
+            <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm js-open-detail" data-id="${c.id}">เปิดดู</button>
+              <button type="button" class="btn btn-outline btn-sm js-copy-link" data-url="${esc(shareUrl)}">คัดลอกลิงก์</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    tbody.querySelectorAll('.js-open-detail').forEach((btn) => {
+      btn.addEventListener('click', () => openContractDetail(Number(btn.dataset.id)));
+    });
+
+    tbody.querySelectorAll('.js-copy-link').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.url);
+          showToast('คัดลอกลิงก์ใบสัญญาเรียบร้อย');
+        } catch {
+          prompt('คัดลอกลิงก์:', btn.dataset.url);
+        }
+      });
+    });
+  }
+
+  // --- Contract Detail Modal ---
+  async function openContractDetail(id) {
+    try {
+      const data = await apiFetch(`/api/admin/contracts/${id}`);
+      state.activeContractDetail = data;
+      const c = data.contract;
+
+      document.getElementById('detail-modal-title').textContent = `ใบสัญญาเลขที่ ${c.contract_no}`;
+      document.getElementById('detail-modal-status').innerHTML = statusPillHtml(c.status);
+      document.getElementById('detail-status-select').value = c.status;
+      document.getElementById('detail-paid-installments').value = c.paid_installments || 0;
+      document.getElementById('detail-admin-notes').value = c.admin_notes || '';
+
+      // Related IP / Phone warning
+      const relBox = document.getElementById('detail-related-warning');
+      if (data.related_contracts && data.related_contracts.length > 0) {
+        const items = data.related_contracts.map((rc) =>
+          `<li><button type="button" class="text-link-btn js-jump-contract" data-id="${rc.id}" style="color:var(--status-crimson);">${esc(rc.contract_no)}</button> — ผู้ซื้อ: ${esc(rc.buyer_fullname || '-')} (โทร: ${esc(rc.buyer_phone || '-')}, IP: <code>${esc(rc.signed_ip || '-')}</code>) [${esc(statusLabel(rc.status))}]</li>`
+        ).join('');
+        relBox.innerHTML = `
+          <strong>⚠ ตรวจพบข้อมูล IP Address หรือเบอร์โทรศัพท์ตรงกับใบสัญญาอื่นในระบบ (${data.related_contracts.length} รายการ):</strong>
+          <ul style="margin:0.4rem 0 0;padding-left:1.25rem;">${items}</ul>
+        `;
+        relBox.classList.remove('hidden');
+        relBox.querySelectorAll('.js-jump-contract').forEach((b) => {
+          b.addEventListener('click', () => openContractDetail(Number(b.dataset.id)));
+        });
+      } else {
+        relBox.classList.add('hidden');
+      }
+
+      // IP Logs
+      const logsTbody = document.getElementById('detail-ip-logs-tbody');
+      if (!data.ip_logs || !data.ip_logs.length) {
+        logsTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--ink-muted);">ยังไม่มีประวัติการเข้าชม</td></tr>';
+      } else {
+        const eventMap = {
+          CREATED: 'แอดมินสร้างลิงก์สัญญา',
+          VIEWED: 'ลูกค้าเปิดดูลิงก์สัญญา',
+          SIGNED: 'ลูกค้าลงนามสัญญาสำเร็จ',
+          VERIFIED: 'ตรวจสอบความถูกต้องสัญญา'
+        };
+        logsTbody.innerHTML = data.ip_logs.map((l) => `
+          <tr>
+            <td><strong>${esc(eventMap[l.event_type] || l.event_type)}</strong></td>
+            <td style="font-family:var(--font-mono);font-weight:600;color:var(--brand-navy);">${esc(l.ip_address)}</td>
+            <td style="font-family:var(--font-mono);font-size:0.77rem;">${esc(l.public_ip || l.forwarded_for || '-')}</td>
+            <td style="max-width:280px;word-break:break-word;color:var(--ink-secondary);font-size:0.76rem;">${esc(l.user_agent || '-')}</td>
+            <td style="white-space:nowrap;">${esc(fmtThaiDateTime(l.created_at))}</td>
+          </tr>
+        `).join('');
+      }
+
+      // Contract Preview
+      const togglePhoto = document.getElementById('detail-toggle-id-photo');
+      const previewEl = document.getElementById('detail-contract-preview');
+      const renderPreview = () => {
+        previewEl.innerHTML = renderContractDocumentHtml(c, state.shopName, togglePhoto.checked);
+      };
+      togglePhoto.onchange = renderPreview;
+      renderPreview();
+
+      document.getElementById('contract-detail-modal').classList.remove('hidden');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function setupDetailModalActions() {
+    const modal = document.getElementById('contract-detail-modal');
+    document.getElementById('btn-close-detail-modal').addEventListener('click', () => {
+      modal.classList.add('hidden');
+    });
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.add('hidden');
+    });
+
+    document.getElementById('btn-save-contract-patch').addEventListener('click', async () => {
+      if (!state.activeContractDetail) return;
+      const id = state.activeContractDetail.contract.id;
+      try {
+        const res = await apiFetch(`/api/admin/contracts/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: document.getElementById('detail-status-select').value,
+            paid_installments: document.getElementById('detail-paid-installments').value,
+            admin_notes: document.getElementById('detail-admin-notes').value
+          })
+        });
+        state.activeContractDetail.contract = res.contract;
+        document.getElementById('detail-modal-status').innerHTML = statusPillHtml(res.contract.status);
+        document.getElementById('detail-contract-preview').innerHTML = renderContractDocumentHtml(
+          res.contract,
+          state.shopName,
+          document.getElementById('detail-toggle-id-photo').checked
+        );
+        showToast('บันทึกสถานะและข้อมูลสัญญาเรียบร้อย');
+        loadStatsAndContracts();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById('btn-detail-copy-link').addEventListener('click', async () => {
+      if (!state.activeContractDetail) return;
+      const url = state.activeContractDetail.share_url;
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('คัดลอกลิงก์ใบสัญญาเรียบร้อย');
+      } catch {
+        prompt('คัดลอกลิงก์:', url);
+      }
+    });
+
+    document.getElementById('btn-detail-export-png').addEventListener('click', async () => {
+      if (!state.activeContractDetail) return;
+      const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      showToast('กำลังสร้างไฟล์รูปภาพ PNG...');
+      await exportContractPng(state.activeContractDetail.contract, state.shopName, includePhoto);
+    });
+
+    document.getElementById('btn-detail-export-pdf').addEventListener('click', async () => {
+      if (!state.activeContractDetail) return;
+      const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      showToast('กำลังสร้างไฟล์เอกสาร PDF...');
+      await exportContractPdf(state.activeContractDetail.contract, state.shopName, includePhoto);
+    });
+
+    document.getElementById('btn-delete-contract').addEventListener('click', async () => {
+      if (!state.activeContractDetail) return;
+      const c = state.activeContractDetail.contract;
+      if (!confirm(`ยืนยันการลบใบสัญญา ${c.contract_no} ออกจากระบบถาวรหรือไม่?`)) return;
+      try {
+        await apiFetch(`/api/admin/contracts/${c.id}`, { method: 'DELETE' });
+        modal.classList.add('hidden');
+        showToast('ลบใบสัญญาเรียบร้อยแล้ว');
+        loadStatsAndContracts();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  // --- Create Contract Link Form ---
+  function setupCreateContractForm() {
+    const totalIn = document.getElementById('create-total-price');
+    const downIn = document.getElementById('create-down-payment');
+    const countIn = document.getElementById('create-installment-count');
+    const amountIn = document.getElementById('create-installment-amount');
+    const previewEl = document.getElementById('create-calc-preview');
+
+    function recalc() {
+      const total = Math.max(0, Number(totalIn.value || 0));
+      const down = Math.max(0, Number(downIn.value || 0));
+      const count = Math.max(1, parseInt(countIn.value || 1, 10));
+      const rem = Math.max(0, total - down);
+      const per = Math.ceil((rem / count) * 100) / 100;
+      amountIn.value = per;
+      previewEl.textContent = `ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${count} งวด × ฿${fmtMoney(per)})`;
+    }
+
+    totalIn.addEventListener('input', recalc);
+    downIn.addEventListener('input', recalc);
+    countIn.addEventListener('input', recalc);
+    amountIn.addEventListener('input', () => {
+      const total = Math.max(0, Number(totalIn.value || 0));
+      const down = Math.max(0, Number(downIn.value || 0));
+      const rem = Math.max(0, total - down);
+      previewEl.textContent = `ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${countIn.value || 1} งวด × ฿${fmtMoney(amountIn.value || 0)})`;
+    });
+
+    document.getElementById('create-contract-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn-create-contract-submit');
+      btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/admin/contracts', {
+          method: 'POST',
+          body: JSON.stringify({
+            game_name: document.getElementById('create-game-name').value,
+            account_code: document.getElementById('create-account-code').value,
+            account_details: document.getElementById('create-account-details').value,
+            total_price: totalIn.value,
+            down_payment: downIn.value,
+            installment_count: countIn.value,
+            installment_amount: amountIn.value,
+            payment_schedule: document.getElementById('create-payment-schedule').value,
+            special_terms: document.getElementById('create-special-terms').value,
+            admin_notes: document.getElementById('create-admin-notes').value
+          })
+        });
+
+        const c = res.contract;
+        const shareBox = document.getElementById('created-share-box');
+        document.getElementById('created-share-url').value = res.share_url;
+        document.getElementById('btn-open-created-url').href = res.share_url;
+
+        const msgTemplate = [
+          `📄 แบบฟอร์มสัญญาซื้อขายและยืนยันตัวตนผ่อนชำระไอดีเกม (${state.shopName})`,
+          `เลขที่สัญญา: ${c.contract_no}`,
+          `รายการไอดี: ${c.account_code || c.game_name}`,
+          `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)}`,
+          `ยอดค้างผ่อน: ฿${fmtMoney(c.remaining_balance)} (${c.installment_count} งวด × งวดละ ฿${fmtMoney(c.installment_amount)})`,
+          ``,
+          `รบกวนลูกค้ากดลิงก์ด้านล่างเพื่อกรอกข้อมูลยืนยันตัวตน คาดลายน้ำบัตรประชาชน และเซ็นลายมือชื่ออิเล็กทรอนิกส์ครับ:`,
+          res.share_url
+        ].join('\n');
+
+        document.getElementById('created-chat-template').value = msgTemplate;
+        shareBox.classList.remove('hidden');
+        shareBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showToast('ออกลิงก์ใบสัญญาใหม่สำเร็จ!');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById('btn-copy-created-url').addEventListener('click', async () => {
+      const val = document.getElementById('created-share-url').value;
+      await navigator.clipboard.writeText(val);
+      showToast('คัดลอกลิงก์ใบสัญญาแล้ว');
+    });
+
+    document.getElementById('btn-copy-chat-template').addEventListener('click', async () => {
+      const val = document.getElementById('created-chat-template').value;
+      await navigator.clipboard.writeText(val);
+      showToast('คัดลอกข้อความสำหรับส่งแชทลูกค้าแล้ว');
+    });
+  }
+
+  // --- Settings & Webhooks ---
+  async function loadSettings() {
+    try {
+      const s = await apiFetch('/api/admin/settings');
+      state.shopName = s.shop_name || state.shopName;
+      document.getElementById('admin-header-shop-name').textContent = state.shopName;
+      document.getElementById('set-shop-name').value = s.shop_name || '';
+      document.getElementById('set-shop-contact').value = s.shop_contact || '';
+      document.getElementById('set-watermark-text').value = s.watermark_text || '';
+      document.getElementById('set-allow-walkin').checked = Boolean(s.allow_walkin);
+      document.getElementById('set-discord-webhook').value = s.discord_webhook_url || '';
+      document.getElementById('set-line-channel-token').value = s.line_channel_token || '';
+      document.getElementById('set-line-target-id').value = s.line_target_id || '';
+      document.getElementById('set-line-notify-token').value = s.line_notify_token || '';
+      document.getElementById('set-new-password').value = '';
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function setupSettingsForm() {
+    document.getElementById('settings-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch('/api/admin/settings', {
+          method: 'PUT',
+          body: JSON.stringify({
+            shop_name: document.getElementById('set-shop-name').value,
+            shop_contact: document.getElementById('set-shop-contact').value,
+            watermark_text: document.getElementById('set-watermark-text').value,
+            allow_walkin: document.getElementById('set-allow-walkin').checked,
+            discord_webhook_url: document.getElementById('set-discord-webhook').value,
+            line_channel_token: document.getElementById('set-line-channel-token').value,
+            line_target_id: document.getElementById('set-line-target-id').value,
+            line_notify_token: document.getElementById('set-line-notify-token').value,
+            new_password: document.getElementById('set-new-password').value
+          })
+        });
+        state.shopName = document.getElementById('set-shop-name').value.trim() || state.shopName;
+        document.getElementById('admin-header-shop-name').textContent = state.shopName;
+        document.getElementById('set-new-password').value = '';
+        showToast('บันทึกการตั้งค่าร้านค้าเรียบร้อยแล้ว');
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById('btn-test-discord').addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/api/admin/test-webhook', {
+          method: 'POST',
+          body: JSON.stringify({
+            channel: 'discord',
+            discord_webhook_url: document.getElementById('set-discord-webhook').value
+          })
+        });
+        showToast(res.message);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById('btn-test-line').addEventListener('click', async () => {
+      try {
+        const res = await apiFetch('/api/admin/test-webhook', {
+          method: 'POST',
+          body: JSON.stringify({
+            channel: 'line',
+            line_channel_token: document.getElementById('set-line-channel-token').value,
+            line_target_id: document.getElementById('set-line-target-id').value,
+            line_notify_token: document.getElementById('set-line-notify-token').value
+          })
+        });
+        showToast(res.message);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+  }
+
+  // --- Auth & Init ---
+  function setupAuthAndFilters() {
+    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById('login-error-box');
+      errBox.classList.add('hidden');
+      try {
+        const res = await fetch('/api/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            password: document.getElementById('admin-password-input').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          errBox.textContent = data.error || 'รหัสผ่านไม่ถูกต้อง';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        state.token = data.token;
+        localStorage.setItem('rov_admin_token', data.token);
+        document.getElementById('admin-password-input').value = '';
+        showWorkspace();
+        switchTab('contracts');
+      } catch {
+        errBox.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
+        errBox.classList.remove('hidden');
+      }
+    });
+
+    logoutBtn.addEventListener('click', async () => {
+      await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+      state.token = '';
+      localStorage.removeItem('rov_admin_token');
+      showLogin();
+    });
+
+    document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('btn-quick-go-create').addEventListener('click', () => switchTab('create'));
+    document.getElementById('btn-refresh-contracts').addEventListener('click', loadStatsAndContracts);
+
+    let searchTimer = null;
+    document.getElementById('search-contracts-input').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(loadStatsAndContracts, 260);
+    });
+    document.getElementById('filter-status-select').addEventListener('change', loadStatsAndContracts);
+  }
+
+  async function init() {
+    setupAuthAndFilters();
+    setupDetailModalActions();
+    setupCreateContractForm();
+    setupSettingsForm();
+
+    try {
+      const me = await apiFetch('/api/admin/me');
+      state.shopName = me.shop_name || state.shopName;
+      document.getElementById('admin-header-shop-name').textContent = state.shopName;
+      showWorkspace();
+      loadStatsAndContracts();
+    } catch {
+      showLogin();
+    }
+  }
+
+  init();
+})();
