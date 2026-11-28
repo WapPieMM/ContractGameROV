@@ -57,6 +57,14 @@
 
     <!-- Admin Workspace View -->
     <section id="admin-workspace-view" class="hidden">
+      <div id="default-pw-warning" class="callout callout-crimson hidden" style="margin-top:0;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <div>
+          <strong>🔐 คำเตือนความปลอดภัย: ระบบยังใช้รหัสผ่านแอดมินเริ่มต้น (<code>admin1234</code>)</strong>
+          <div style="font-size:0.83rem;">แนะนำให้เปลี่ยนรหัสผ่านแอดมินทันทีก่อนนำไปใช้งานจริง เพื่อปกป้องข้อมูลบัตรประชาชนของลูกค้า</div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-jump-change-pw">เปลี่ยนรหัสผ่านตอนนี้</button>
+      </div>
+
       <nav class="admin-tabs" aria-label="เมนูจัดการระบบ">
         <button type="button" class="admin-tab-btn active" data-tab="contracts" id="tab-btn-contracts">
           รายการสัญญา &amp; ตรวจสอบ IP
@@ -136,6 +144,13 @@
                 </tr>
               </tbody>
             </table>
+          </div>
+          <div id="contracts-pagination" class="pagination-bar">
+            <span id="pagination-info">หน้า 1 / 1 (ทั้งหมด 0 รายการ)</span>
+            <div style="display:flex;gap:0.45rem;">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-page-prev" disabled>← ก่อนหน้า</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-page-next" disabled>ถัดไป →</button>
+            </div>
           </div>
         </div>
       </div>
@@ -265,6 +280,12 @@
                     <span>อนุญาตให้ลูกค้าเข้าหน้าแรก (<code>/</code>) เพื่อกรอกแบบฟอร์มยืนยันตัวตนด้วยตนเองได้โดยไม่ต้องรอลิงก์เฉพาะจากแอดมิน</span>
                   </label>
                 </div>
+                <div class="field-group col-12">
+                  <label class="consent-item" for="set-require-id-photo" style="margin:0;">
+                    <input type="checkbox" id="set-require-id-photo" checked />
+                    <span>บังคับให้ลูกค้าต้องแนบรูปบัตรประชาชนทุกครั้งก่อนกดยืนยันเซ็นสัญญา</span>
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -317,7 +338,7 @@
               <div class="field-grid">
                 <div class="field-group col-6">
                   <label class="field-label" for="set-new-password">รหัสผ่านแอดมินใหม่ (เว้นว่างไว้หากไม่ต้องการเปลี่ยน)</label>
-                  <input type="password" id="set-new-password" class="input-control" placeholder="อย่างน้อย 4 ตัวอักษร" />
+                  <input type="password" id="set-new-password" class="input-control" minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร" />
                 </div>
               </div>
             </div>

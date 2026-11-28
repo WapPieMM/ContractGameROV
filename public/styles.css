@@ -1749,8 +1749,114 @@ code {
 }
 
 .bunny-mascot.is-hidden-low {
-  transform: translateY(70px);
-  transition: transform 0.4s var(--ease-bounce);
+  transform: translateY(84px);
+  opacity: 0.45;
+  pointer-events: none;
+  transition: transform 0.35s var(--ease-bounce), opacity 0.25s ease;
+}
+
+.bunny-min-btn {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid var(--pink-200);
+  background: #ffffff;
+  color: var(--pink-600);
+  font-weight: 700;
+  font-size: 0.9rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 3;
+  box-shadow: var(--shadow-sm);
+}
+
+.bunny-mini-pill {
+  display: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffffff, var(--pink-100));
+  border: 2px solid var(--pink-300);
+  box-shadow: var(--shadow-paper);
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+}
+
+.bunny-mascot.is-minimized {
+  width: 42px;
+  height: 42px;
+  right: 12px;
+  bottom: 12px;
+}
+
+.bunny-mascot.is-minimized .bunny-mascot-body {
+  display: none;
+}
+
+.bunny-mascot.is-minimized .bunny-mini-pill {
+  display: inline-flex;
+}
+
+.bunny-mascot.is-minimized .bunny-min-btn {
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  font-size: 0.78rem;
+}
+
+.inapp-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  background: linear-gradient(135deg, #fff5f9, #ffe4f0);
+  border: 2px solid var(--pink-300);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.9rem;
+  box-shadow: var(--shadow-sm);
+  font-size: 0.86rem;
+}
+
+.draft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--pink-50);
+  border: 1.5px dashed var(--pink-300);
+  color: var(--pink-700);
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.locked-contract-card {
+  padding: 2rem;
+  max-width: 620px;
+  margin: 0 auto 1.5rem;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.25rem;
+  border-top: 1.5px dashed var(--pink-150);
+  background: var(--pink-50);
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
 }
 
 .bunny-bubble {
@@ -1783,15 +1889,15 @@ code {
 
 @media (max-width: 680px) {
   .bunny-mascot {
-    width: 70px;
-    height: 80px;
+    width: 64px;
+    height: 74px;
     right: 10px;
     bottom: 10px;
   }
   .bunny-bubble {
-    right: 60px;
-    bottom: 66px;
-    max-width: 180px;
+    right: 56px;
+    bottom: 62px;
+    max-width: 175px;
   }
 }
 

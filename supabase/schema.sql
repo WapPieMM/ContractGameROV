@@ -136,6 +136,7 @@ INSERT INTO public.settings (key, value) VALUES
   ('shop_contact', 'ติดต่อแอดมินผ่านแชทหลักของทางร้าน'),
   ('watermark_text', 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น'),
   ('allow_walkin', '1'),
+  ('require_id_photo', '1'),
   ('discord_webhook_url', ''),
   ('line_channel_token', ''),
   ('line_target_id', ''),
@@ -148,4 +149,10 @@ ALTER TABLE public.contracts
 
 ALTER TABLE public.contracts
   ADD COLUMN IF NOT EXISTS consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- 9. (แนะนำ) สร้าง Private Bucket สำหรับเก็บรูปบัตรประชาชนและลายเซ็นแยกจากตารางหลัก
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('contract-assets', 'contract-assets', false)
+ON CONFLICT (id) DO NOTHING;
+
 

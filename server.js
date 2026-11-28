@@ -35,8 +35,21 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
 app.set('trust proxy', true);
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(express.json({ limit: '4.4mb' }));
+app.use(express.urlencoded({ extended: true, limit: '4.4mb' }));
+
+// Friendly JSON handler when payload exceeds Vercel / Express 4.4 MB limit
+app.use((err, req, res, next) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+    return res.status(413).json({
+      error: 'ขนาดไฟล์รูปภาพรวมเกินขีดจำกัดของระบบ (สูงสุด 4.4 MB) กรุณาเลือกไฟล์รูปขนาดเล็กลงแล้วลองใหม่อีกครั้ง'
+    });
+  }
+  if (err instanceof SyntaxError && 'body' in err) {
+    return res.status(400).json({ error: 'รูปแบบข้อมูลที่ส่งมาไม่ถูกต้อง (Invalid JSON)' });
+  }
+  next(err);
+});
 
 // Static assets (including /vendor/html2canvas.min.js and /vendor/jspdf.umd.min.js in public/vendor)
 app.use(express.static(path.join(__dirname, 'public')));
@@ -96,6 +109,8 @@ function summarizeUserAgent(ua) {
   let browser = 'Browser';
   if (/Line\//i.test(ua)) browser = 'LINE In-App Browser';
   else if (/FBAN|FBAV/i.test(ua)) browser = 'Facebook In-App Browser';
+  else if (/Instagram/i.test(ua)) browser = 'Instagram In-App Browser';
+  else if (/TikTok|BytedanceWebview/i.test(ua)) browser = 'TikTok In-App Browser';
   else if (/Edg\//i.test(ua)) browser = 'Microsoft Edge';
   else if (/Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = 'Chrome';
   else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
@@ -103,6 +118,66 @@ function summarizeUserAgent(ua) {
 
   return `${os} • ${browser}`;
 }
+
+// --- Lightweight Sliding-Window Rate Limiter ---
+function createRateLimiter({ windowMs, max, message }) {
+  const hits = new Map();
+  let lastPrune = Date.now();
+
+  function prune(now) {
+    if (now - lastPrune < 60000 && hits.size < 2000) return;
+    lastPrune = now;
+    for (const [key, entry] of hits.entries()) {
+      const valid = entry.filter((ts) => now - ts < windowMs);
+      if (valid.length === 0) hits.delete(key);
+      else hits.set(key, valid);
+    }
+  }
+
+  const middleware = (req, res, next) => {
+    const now = Date.now();
+    prune(now);
+    const ip = extractClientIpInfo(req).ipAddress || 'unknown';
+    const prev = (hits.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (prev.length >= max) {
+      const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - prev[0])) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        error: message || `คำขอถี่เกินกำหนด กรุณารอประมาณ ${retryAfterSec} วินาทีแล้วลองใหม่อีกครั้ง`
+      });
+    }
+    prev.push(now);
+    hits.set(ip, prev);
+    req.rateLimitReset = () => hits.delete(ip);
+    next();
+  };
+
+  return middleware;
+}
+
+const loginLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  message: 'พยายามเข้าสู่ระบบผิดพลาดหลายครั้ง กรุณารอ 10 นาทีแล้วลองใหม่อีกครั้ง'
+});
+
+const signLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 10,
+  message: 'มีการส่งฟอร์มสัญญาถี่เกินกำหนด กรุณารอสักครู่แล้วลองใหม่อีกครั้ง'
+});
+
+const unlockLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 8,
+  message: 'กรอกรหัสปลดล็อกผิดเกินจำนวนครั้งที่กำหนด กรุณารอ 10 นาทีแล้วลองใหม่'
+});
+
+const verifyLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 25,
+  message: 'ตรวจสอบเลขที่สัญญาถี่เกินกำหนด กรุณารอสักครู่แล้วลองใหม่อีกครั้ง'
+});
 
 function getBaseUrl(req) {
   if (process.env.PUBLIC_BASE_URL) {
@@ -115,6 +190,11 @@ function getBaseUrl(req) {
 
 function getHmacSecret(settings) {
   return process.env.SESSION_SECRET || settings?.admin_password_hash || 'rov-contract-default-secret';
+}
+
+function isUsingDefaultPassword(settings) {
+  const defaultPw = process.env.ADMIN_PASSWORD || 'admin1234';
+  return verifyPassword(defaultPw, settings?.admin_password_hash || '');
 }
 
 function createAdminToken(secret) {
@@ -140,6 +220,29 @@ function verifyAdminToken(token, secret) {
   }
 }
 
+function createContractUnlockToken(contractId, secret, ttlMs = 1000 * 60 * 60) {
+  const exp = Date.now() + ttlMs;
+  const payload = `unlock.${Number(contractId)}.${exp}`;
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function verifyContractUnlockToken(tokenStr, contractId, secret) {
+  if (!tokenStr || typeof tokenStr !== 'string') return false;
+  const parts = tokenStr.split('.');
+  if (parts.length !== 4) return false;
+  const [kind, idStr, expStr, sig] = parts;
+  if (kind !== 'unlock' || Number(idStr) !== Number(contractId)) return false;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  const expected = crypto.createHmac('sha256', secret).update(`${kind}.${idStr}.${expStr}`).digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(sig, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
 function parseCookies(req) {
   const header = req.headers.cookie || '';
   const out = {};
@@ -152,6 +255,22 @@ function parseCookies(req) {
     }
   });
   return out;
+}
+
+function hasContractViewAccess(req, contract, settings) {
+  if (!contract || contract.status === 'pending') return true;
+  const secret = getHmacSecret(settings);
+  const cookies = parseCookies(req);
+  const authHeader = req.headers.authorization || '';
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const adminToken = bearer || cookies.rov_admin_session || '';
+  if (verifyAdminToken(adminToken, secret)) return true;
+
+  const unlockHeader = String(req.headers['x-contract-unlock'] || req.query.unlock_token || '').trim();
+  const unlockCookie = cookies[`rov_unlock_${contract.id}`] || cookies.rov_signer_unlock || '';
+  if (verifyContractUnlockToken(unlockHeader, contract.id, secret)) return true;
+  if (verifyContractUnlockToken(unlockCookie, contract.id, secret)) return true;
+  return false;
 }
 
 async function requireAdmin(req, res, next) {
@@ -199,7 +318,16 @@ function computeDocumentHash(data) {
   return crypto.createHash('sha256').update(canonical).digest('hex');
 }
 
-function validateCustomerPayload(body) {
+function extractDigits(str) {
+  return String(str || '').replace(/\D+/g, '');
+}
+
+function isValidThaiPhone(raw) {
+  const digits = extractDigits(raw);
+  return /^0\d{8,9}$/.test(digits);
+}
+
+function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
   const required = [
     ['buyer_fullname', 'ชื่อ-นามสกุลจริงของผู้ซื้อ'],
     ['buyer_nickname', 'ชื่อเล่น'],
@@ -225,6 +353,22 @@ function validateCustomerPayload(body) {
   const age = Number(body.buyer_age);
   if (!Number.isFinite(age) || age < 7 || age > 100) {
     return 'กรุณาระบุอายุที่ถูกต้อง (7 - 100 ปี)';
+  }
+
+  if (!isValidThaiPhone(body.buyer_phone)) {
+    return 'กรุณากรอกเบอร์โทรศัพท์ผู้ซื้อให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
+  }
+
+  if (!isValidThaiPhone(body.emergency_phone)) {
+    return 'กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
+  }
+
+  if (extractDigits(body.buyer_phone) === extractDigits(body.emergency_phone)) {
+    return 'เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่ซ้ำกับเบอร์โทรศัพท์ของผู้ซื้อ';
+  }
+
+  if (requireIdPhoto && (!body.id_card_image || !String(body.id_card_image).trim())) {
+    return 'กรุณาอัปโหลดรูปบัตรประชาชน (พร้อมขีดปิดข้อมูลที่ไม่จำเป็น) ก่อนลงนามสัญญา';
   }
 
   if (!body.consent_truth || !body.consent_no_hijack) {
@@ -279,6 +423,42 @@ function maskIp(ip) {
   return ip;
 }
 
+function buildMaskedContractSummary(contract) {
+  return {
+    id: contract.id,
+    contract_no: contract.contract_no,
+    token: contract.token,
+    status: contract.status,
+    game_name: contract.game_name,
+    account_code: contract.account_code,
+    account_details: contract.account_details,
+    total_price: contract.total_price,
+    down_payment: contract.down_payment,
+    remaining_balance: contract.remaining_balance,
+    installment_count: contract.installment_count,
+    installment_amount: contract.installment_amount,
+    paid_installments: contract.paid_installments,
+    payment_schedule: contract.payment_schedule,
+    special_terms: contract.special_terms,
+    buyer_masked: maskString(contract.buyer_fullname),
+    signed_ip_masked: maskIp(contract.signed_ip),
+    device_summary: contract.device_summary || '-',
+    document_hash: contract.document_hash || '-',
+    created_at: contract.created_at,
+    signed_at: contract.signed_at
+  };
+}
+
+function buildCookieString(req, name, value, maxAge) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto']?.split(',')[0]?.trim() === 'https';
+  const sameSite = isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax';
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAge}`;
+}
+
+function buildSessionCookie(req, value, maxAge) {
+  return buildCookieString(req, 'rov_admin_session', value, maxAge);
+}
+
 // --- Public API ---
 app.get('/api/public/config', async (req, res) => {
   try {
@@ -289,6 +469,7 @@ app.get('/api/public/config', async (req, res) => {
       shop_contact: settings.shop_contact,
       watermark_text: settings.watermark_text,
       allow_walkin: settings.allow_walkin === '1',
+      require_id_photo: settings.require_id_photo !== '0',
       detected_ip: ipInfo.ipAddress,
       forwarded_for: ipInfo.forwardedFor,
       device_summary: ipInfo.deviceSummary
@@ -301,15 +482,15 @@ app.get('/api/public/config', async (req, res) => {
 app.get('/api/public/contracts/:token', async (req, res) => {
   try {
     const { token } = req.params;
-    const contract = await getContractByToken(token);
-    if (!contract) {
+    const rawContract = await getContractByToken(token, { hydrateMedia: false });
+    if (!rawContract) {
       return res.status(404).json({ error: 'ไม่พบใบสัญญานี้ หรือลิงก์อาจไม่ถูกต้อง' });
     }
 
     const ipInfo = extractClientIpInfo(req);
     const clientPublicIp = sanitizePublicIp(req.query.public_ip || '');
 
-    const lastLog = await getLastViewedLog(contract.id);
+    const lastLog = await getLastViewedLog(rawContract.id);
     const shouldLog =
       !lastLog ||
       lastLog.ip_address !== ipInfo.ipAddress ||
@@ -317,7 +498,7 @@ app.get('/api/public/contracts/:token', async (req, res) => {
 
     if (shouldLog) {
       await logIpEvent({
-        contractId: contract.id,
+        contractId: rawContract.id,
         eventType: 'VIEWED',
         ipAddress: ipInfo.ipAddress,
         publicIp: clientPublicIp,
@@ -327,16 +508,42 @@ app.get('/api/public/contracts/:token', async (req, res) => {
     }
 
     const settings = await getSettings();
-    const safeContract = { ...contract };
+    const authorized = hasContractViewAccess(req, rawContract, settings);
+
+    if (!authorized) {
+      return res.json({
+        locked: true,
+        contract: buildMaskedContractSummary(rawContract),
+        shop: {
+          shop_name: settings.shop_name,
+          shop_contact: settings.shop_contact,
+          watermark_text: settings.watermark_text,
+          require_id_photo: settings.require_id_photo !== '0'
+        },
+        client: {
+          detected_ip: ipInfo.ipAddress,
+          device_summary: ipInfo.deviceSummary
+        }
+      });
+    }
+
+    const fullContract =
+      rawContract.status !== 'pending'
+        ? await getContractByToken(token, { hydrateMedia: true })
+        : rawContract;
+
+    const safeContract = { ...fullContract };
     delete safeContract.admin_notes;
     delete safeContract.id_card_raw_image;
 
     res.json({
+      locked: false,
       contract: safeContract,
       shop: {
         shop_name: settings.shop_name,
         shop_contact: settings.shop_contact,
-        watermark_text: settings.watermark_text
+        watermark_text: settings.watermark_text,
+        require_id_photo: settings.require_id_photo !== '0'
       },
       client: {
         detected_ip: ipInfo.ipAddress,
@@ -348,10 +555,60 @@ app.get('/api/public/contracts/:token', async (req, res) => {
   }
 });
 
-app.post('/api/public/contracts/:token/sign', async (req, res) => {
+app.post('/api/public/contracts/:token/unlock', unlockLimiter, async (req, res) => {
   try {
     const { token } = req.params;
-    const contract = await getContractByToken(token);
+    const rawContract = await getContractByToken(token, { hydrateMedia: false });
+    if (!rawContract) {
+      return res.status(404).json({ error: 'ไม่พบใบสัญญานี้' });
+    }
+
+    const inputLast4 = extractDigits(req.body.phone_last4).slice(-4);
+    const actualDigits = extractDigits(rawContract.buyer_phone);
+    const actualLast4 = actualDigits.slice(-4);
+
+    if (!inputLast4 || inputLast4.length !== 4 || !actualLast4 || inputLast4 !== actualLast4) {
+      return res.status(403).json({
+        error: 'เลขท้ายเบอร์โทรศัพท์ 4 ตัวไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง'
+      });
+    }
+
+    if (req.rateLimitReset) req.rateLimitReset();
+
+    const settings = await getSettings();
+    const secret = getHmacSecret(settings);
+    const unlockToken = createContractUnlockToken(rawContract.id, secret, 1000 * 60 * 30);
+
+    const ipInfo = extractClientIpInfo(req);
+    await logIpEvent({
+      contractId: rawContract.id,
+      eventType: 'UNLOCKED',
+      ipAddress: ipInfo.ipAddress,
+      forwardedFor: ipInfo.forwardedFor,
+      userAgent: ipInfo.userAgent
+    });
+
+    const fullContract = await getContractByToken(token, { hydrateMedia: true });
+    const safeContract = { ...fullContract };
+    delete safeContract.admin_notes;
+    delete safeContract.id_card_raw_image;
+
+    res.setHeader('Set-Cookie', buildCookieString(req, `rov_unlock_${rawContract.id}`, unlockToken, 60 * 30));
+    res.json({
+      ok: true,
+      locked: false,
+      unlock_token: unlockToken,
+      contract: safeContract
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
+  try {
+    const { token } = req.params;
+    const contract = await getContractByToken(token, { hydrateMedia: false });
     if (!contract) {
       return res.status(404).json({ error: 'ไม่พบใบสัญญานี้' });
     }
@@ -359,7 +616,9 @@ app.post('/api/public/contracts/:token/sign', async (req, res) => {
       return res.status(400).json({ error: 'ใบสัญญานี้ได้รับการลงนามเรียบร้อยแล้ว ไม่สามารถแก้ไขซ้ำได้' });
     }
 
-    const validationError = validateCustomerPayload(req.body);
+    const settings = await getSettings();
+    const requireIdPhoto = settings.require_id_photo !== '0';
+    const validationError = validateCustomerPayload(req.body, { requireIdPhoto });
     if (validationError) {
       return res.status(400).json({ error: validationError });
     }
@@ -419,23 +678,27 @@ app.post('/api/public/contracts/:token/sign', async (req, res) => {
       console.error('[Notify] Error:', err.message);
     });
 
+    const unlockToken = createContractUnlockToken(signedContract.id, getHmacSecret(settings), 1000 * 60 * 60);
+    res.setHeader('Set-Cookie', buildCookieString(req, `rov_unlock_${signedContract.id}`, unlockToken, 60 * 60));
+
     const safeContract = { ...signedContract };
     delete safeContract.admin_notes;
     delete safeContract.id_card_raw_image;
-    res.json({ ok: true, contract: safeContract });
+    res.json({ ok: true, locked: false, unlock_token: unlockToken, contract: safeContract });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/public/contracts/walkin', async (req, res) => {
+app.post('/api/public/contracts/walkin', signLimiter, async (req, res) => {
   try {
     const settings = await getSettings();
     if (settings.allow_walkin !== '1') {
       return res.status(403).json({ error: 'ทางร้านปิดรับการกรอกฟอร์มด้วยตนเองชั่วคราว กรุณาขอลิงก์สัญญาจากแอดมินร้านค้า' });
     }
 
-    const validationError = validateCustomerPayload(req.body);
+    const requireIdPhoto = settings.require_id_photo !== '0';
+    const validationError = validateCustomerPayload(req.body, { requireIdPhoto });
     if (validationError) {
       return res.status(400).json({ error: validationError });
     }
@@ -532,16 +795,19 @@ app.post('/api/public/contracts/walkin', async (req, res) => {
       console.error('[Notify] Error:', err.message);
     });
 
+    const unlockToken = createContractUnlockToken(signedContract.id, getHmacSecret(settings), 1000 * 60 * 60);
+    res.setHeader('Set-Cookie', buildCookieString(req, `rov_unlock_${signedContract.id}`, unlockToken, 60 * 60));
+
     const safeContract = { ...signedContract };
     delete safeContract.admin_notes;
     delete safeContract.id_card_raw_image;
-    res.json({ ok: true, contract: safeContract });
+    res.json({ ok: true, locked: false, unlock_token: unlockToken, contract: safeContract });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get('/api/public/verify/:contractNo', async (req, res) => {
+app.get('/api/public/verify/:contractNo', verifyLimiter, async (req, res) => {
   try {
     const contractNo = String(req.params.contractNo || '').trim().toUpperCase();
     const contract = await getContractByNo(contractNo);
@@ -587,14 +853,8 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, storage_mode: getStorageMode() });
 });
 
-function buildSessionCookie(req, value, maxAge) {
-  const isHttps = req.secure || req.headers['x-forwarded-proto']?.split(',')[0]?.trim() === 'https';
-  const sameSite = isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax';
-  return `rov_admin_session=${encodeURIComponent(value)}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAge}`;
-}
-
 // --- Admin Auth & Management API ---
-app.post('/api/admin/login', async (req, res) => {
+app.post('/api/admin/login', loginLimiter, async (req, res) => {
   try {
     const password = String(req.body.password || '');
     const settings = await getSettings();
@@ -602,9 +862,16 @@ app.post('/api/admin/login', async (req, res) => {
       return res.status(401).json({ error: 'รหัสผ่านแอดมินไม่ถูกต้อง' });
     }
 
+    if (req.rateLimitReset) req.rateLimitReset();
+
     const token = createAdminToken(getHmacSecret(settings));
     res.setHeader('Set-Cookie', buildSessionCookie(req, token, 60 * 60 * 24 * 7));
-    res.json({ ok: true, token, storage_mode: getStorageMode() });
+    res.json({
+      ok: true,
+      token,
+      storage_mode: getStorageMode(),
+      using_default_password: isUsingDefaultPassword(settings)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -619,7 +886,8 @@ app.get('/api/admin/me', requireAdmin, (req, res) => {
   res.json({
     ok: true,
     shop_name: req.shopSettings.shop_name,
-    storage_mode: getStorageMode()
+    storage_mode: getStorageMode(),
+    using_default_password: isUsingDefaultPassword(req.shopSettings)
   });
 });
 
@@ -636,8 +904,10 @@ app.get('/api/admin/contracts', requireAdmin, async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     const status = String(req.query.status || 'all').trim();
-    const contracts = await listContracts({ q, status });
-    res.json({ contracts });
+    const page = Math.max(1, parseInt(req.query.page || 1, 10) || 1);
+    const pageSize = Math.min(100, Math.max(5, parseInt(req.query.page_size || 25, 10) || 25));
+    const result = await listContracts({ q, status, page, pageSize });
+    res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -764,10 +1034,12 @@ app.get('/api/admin/settings', requireAdmin, async (req, res) => {
     shop_contact: settings.shop_contact,
     watermark_text: settings.watermark_text,
     allow_walkin: settings.allow_walkin === '1',
+    require_id_photo: settings.require_id_photo !== '0',
     discord_webhook_url: settings.discord_webhook_url,
     line_channel_token: settings.line_channel_token,
     line_target_id: settings.line_target_id,
     line_notify_token: settings.line_notify_token,
+    using_default_password: isUsingDefaultPassword(settings),
     storage_mode: getStorageMode()
   });
 });
@@ -792,12 +1064,32 @@ app.put('/api/admin/settings', requireAdmin, async (req, res) => {
     if (req.body.allow_walkin !== undefined) {
       updates.allow_walkin = req.body.allow_walkin ? '1' : '0';
     }
-    if (req.body.new_password && String(req.body.new_password).trim().length >= 4) {
-      updates.admin_password_hash = hashPassword(String(req.body.new_password).trim());
+    if (req.body.require_id_photo !== undefined) {
+      updates.require_id_photo = req.body.require_id_photo ? '1' : '0';
+    }
+
+    let newToken = null;
+    if (req.body.new_password && String(req.body.new_password).trim().length > 0) {
+      const pw = String(req.body.new_password).trim();
+      if (pw.length < 6) {
+        return res.status(400).json({ error: 'รหัสผ่านแอดมินใหม่ต้องมีความยาวอย่างน้อย 6 ตัวอักษร' });
+      }
+      updates.admin_password_hash = hashPassword(pw);
     }
 
     await setSettingsBulk(updates);
-    res.json({ ok: true });
+    const refreshed = await getSettings();
+
+    if (updates.admin_password_hash) {
+      newToken = createAdminToken(getHmacSecret(refreshed));
+      res.setHeader('Set-Cookie', buildSessionCookie(req, newToken, 60 * 60 * 24 * 7));
+    }
+
+    res.json({
+      ok: true,
+      token: newToken,
+      using_default_password: isUsingDefaultPassword(refreshed)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -41,6 +41,18 @@
   </header>
 
   <main class="page-shell">
+    <!-- In-App Browser Helper Banner (LINE / Messenger / IG) -->
+    <div id="inapp-browser-banner" class="inapp-banner hidden no-print">
+      <div>
+        <strong style="color:var(--pink-700);">📱 กำลังเปิดผ่านแอป <span id="inapp-browser-name">แชท</span></strong>
+        <div style="color:var(--ink-secondary);font-size:0.81rem;">หากอัปโหลดรูปหรือดาวน์โหลดใบสัญญาไม่ได้ แนะนำให้กดเปิดใน Safari / Chrome</div>
+      </div>
+      <div style="display:flex;gap:0.45rem;align-items:center;">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-open-external-browser">เปิดใน Safari / Chrome</button>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-dismiss-inapp-banner">ปิด</button>
+      </div>
+    </div>
+
     <!-- Live IP & Audit Notice -->
     <section class="ip-banner" aria-label="สถานะการบันทึกหลักฐานอิเล็กทรอนิกส์">
       <div class="ip-banner-left">
@@ -76,6 +88,11 @@
       </header>
 
       <form id="contract-form" class="paper-body" novalidate>
+        <div id="draft-restored-pill" class="draft-pill hidden">
+          <span>💾 กู้คืนข้อมูลที่กรอกค้างไว้ให้อัตโนมัติแล้ว</span>
+          <button type="button" class="text-link-btn" id="btn-clear-draft" style="font-size:0.78rem;">ล้างข้อมูล</button>
+        </div>
+
         <!-- Admin-Locked Deal Summary (when accessed via /c/:token) -->
         <section id="locked-deal-card" class="deal-summary-card hidden" aria-label="รายละเอียดไอดีและยอดผ่อนชำระ">
           <div class="deal-summary-header">
@@ -220,8 +237,8 @@
           <div class="id-studio">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.65rem;">
               <div>
-                <strong style="font-size:0.92rem;">แนบรูปเอกสารยืนยันตัวตน พร้อมเครื่องมือขีดปิดข้อมูล &amp; คาดลายน้ำอัตโนมัติ</strong>
-                <div class="field-hint">ระบบจะคาดลายน้ำแบบจางบนใบสัญญาเพื่อป้องกันการนำไปใช้ต่อ และเก็บสำเนาไร้ลายน้ำไว้เฉพาะหลังบ้านร้านค้าเพื่อตรวจสอบความชัดเจน</div>
+                <strong style="font-size:0.92rem;">แนบรูปเอกสารยืนยันตัวตน พร้อมเครื่องมือขีดปิดข้อมูล &amp; คาดลายน้ำอัตโนมัติ <span class="req-star" id="id-photo-req-badge">*</span></strong>
+                <div class="field-hint">ระบบจะบีบอัดขนาดอัตโนมัติและคาดลายน้ำแบบจางบนใบสัญญาเพื่อป้องกันการนำไปใช้ต่อ</div>
               </div>
               <input type="file" id="id-file-input" accept="image/*" class="hidden" />
               <button type="button" class="btn btn-outline btn-sm" id="btn-choose-id-image">เลือกรูปบัตรประชาชน</button>
@@ -423,31 +440,59 @@
           <div style="font-size:0.88rem;color:var(--ink-secondary);">ระบบบันทึกลายมือชื่อ เวลา และเลข IP ไว้เป็นหลักฐานเรียบร้อย</div>
         </div>
       </div>
-      <div class="callout callout-emerald" style="margin-top:0;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
-        <div>
-          <strong>บันทึกใบสัญญาและลายมือชื่ออิเล็กทรอนิกส์เรียบร้อยแล้ว</strong>
-          <div style="font-size:0.84rem;">คุณสามารถดาวน์โหลดใบสัญญาเป็นรูปภาพ (PNG) หรือไฟล์ PDF เพื่อเก็บไว้เป็นหลักฐานและส่งให้ทางร้านได้ทันที</div>
-        </div>
-        <button type="button" class="btn btn-outline btn-sm" id="btn-copy-signed-url">คัดลอกลิงก์ใบสัญญา</button>
+
+      <!-- Privacy Lock Card (shown when revisiting /c/:token without active signer session) -->
+      <div id="signed-locked-panel" class="paper-card locked-contract-card hidden">
+        <h3 style="margin-top:0;color:var(--pink-700);font-family:var(--font-display);">🔒 เอกสารสัญญานี้ถูกซ่อนข้อมูลส่วนบุคคลเพื่อความปลอดภัย</h3>
+        <p style="font-size:0.9rem;color:var(--ink-secondary);margin-top:0.25rem;">
+          เพื่อคุ้มครองข้อมูลบัตรประชาชนและเบอร์โทรศัพท์ของผู้ซื้อ กรุณากรอก <strong>เลขท้ายเบอร์โทรศัพท์ของผู้ซื้อ 4 ตัว</strong> เพื่อเปิดดูและดาวน์โหลดใบสัญญาฉบับเต็ม
+        </p>
+        <div id="signed-locked-summary" class="callout callout-emerald" style="margin:0.85rem 0 1.1rem;"></div>
+        <form id="unlock-contract-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
+          <input
+            type="tel"
+            inputmode="numeric"
+            maxlength="4"
+            pattern="[0-9]{4}"
+            id="unlock-phone-last4"
+            class="input-control"
+            style="max-width:200px;font-family:var(--font-mono);font-size:1.05rem;letter-spacing:0.15em;text-align:center;"
+            placeholder="เช่น 5678"
+            required
+          />
+          <button type="submit" class="btn btn-primary" id="btn-unlock-contract">ยืนยันเพื่อเปิดดูใบสัญญา</button>
+        </form>
+        <div id="unlock-error-box" class="callout callout-crimson hidden" style="margin-top:0.85rem;"></div>
       </div>
 
-      <div class="export-action-bar">
-        <label style="display:inline-flex;align-items:center;gap:0.5rem;font-size:0.88rem;font-weight:500;cursor:pointer;">
-          <input type="checkbox" id="toggle-include-id-photo" checked style="width:17px;height:17px;accent-color:var(--brand-navy);" />
-          แสดงและแนบรูปบัตรประชาชน (ที่คาดลายน้ำแล้ว) ในใบสัญญา
-        </label>
-
-        <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
-          <button type="button" class="btn btn-emerald" id="btn-export-png">
-            ดาวน์โหลดรูปภาพ (PNG)
-          </button>
-          <button type="button" class="btn btn-primary" id="btn-export-pdf">
-            ดาวน์โหลดไฟล์ PDF (A4)
-          </button>
+      <!-- Full Certificate & Export Controls (shown when unlocked) -->
+      <div id="signed-unlocked-panel">
+        <div class="callout callout-emerald" style="margin-top:0;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+          <div>
+            <strong>บันทึกใบสัญญาและลายมือชื่ออิเล็กทรอนิกส์เรียบร้อยแล้ว</strong>
+            <div style="font-size:0.84rem;">คุณสามารถดาวน์โหลดใบสัญญาเป็นรูปภาพ (PNG) หรือไฟล์ PDF เพื่อเก็บไว้เป็นหลักฐานและส่งให้ทางร้านได้ทันที</div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-copy-signed-url">คัดลอกลิงก์ใบสัญญา</button>
         </div>
-      </div>
 
-      <div id="signed-document-container"></div>
+        <div class="export-action-bar">
+          <label style="display:inline-flex;align-items:center;gap:0.5rem;font-size:0.88rem;font-weight:500;cursor:pointer;">
+            <input type="checkbox" id="toggle-include-id-photo" checked style="width:17px;height:17px;accent-color:var(--brand-navy);" />
+            แสดงและแนบรูปบัตรประชาชน (ที่คาดลายน้ำแล้ว) ในใบสัญญา
+          </label>
+
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+            <button type="button" class="btn btn-emerald" id="btn-export-png">
+              ดาวน์โหลดรูปภาพ (PNG)
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-export-pdf">
+              ดาวน์โหลดไฟล์ PDF (A4)
+            </button>
+          </div>
+        </div>
+
+        <div id="signed-document-container"></div>
+      </div>
     </section>
   </main>
 

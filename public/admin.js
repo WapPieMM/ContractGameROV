@@ -25,8 +25,17 @@
   const state = {
     token: safeStorage.get('rov_admin_token'),
     shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
-    activeContractDetail: null
+    activeContractDetail: null,
+    page: 1,
+    pageSize: 25,
+    totalPages: 1
   };
+
+  function updateDefaultPasswordBanner(isDefault) {
+    const el = document.getElementById('default-pw-warning');
+    if (!el) return;
+    el.classList.toggle('hidden', !isDefault);
+  }
 
   const loginView = document.getElementById('admin-login-view');
   const workspaceView = document.getElementById('admin-workspace-view');
@@ -90,12 +99,40 @@
     }
   }
 
+  function renderPagination(pagination) {
+    const pg = pagination || { page: 1, totalPages: 1, total: 0 };
+    state.page = pg.page || 1;
+    state.totalPages = pg.totalPages || 1;
+    const infoEl = document.getElementById('pagination-info');
+    const prevBtn = document.getElementById('btn-page-prev');
+    const nextBtn = document.getElementById('btn-page-next');
+    if (infoEl) {
+      infoEl.textContent = `หน้า ${state.page} / ${state.totalPages} (ทั้งหมด ${pg.total || 0} รายการ)`;
+    }
+    if (prevBtn) prevBtn.disabled = state.page <= 1;
+    if (nextBtn) nextBtn.disabled = state.page >= state.totalPages;
+  }
+
+  async function loadContractsPage() {
+    try {
+      const q = encodeURIComponent(document.getElementById('search-contracts-input').value.trim());
+      const status = encodeURIComponent(document.getElementById('filter-status-select').value);
+      const list = await apiFetch(`/api/admin/contracts?q=${q}&status=${status}&page=${state.page}&page_size=${state.pageSize}`);
+      renderContractsTable(list.contracts || []);
+      renderPagination(list.pagination);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   // --- Stats & Contracts Table ---
   async function loadStatsAndContracts() {
     try {
+      const q = encodeURIComponent(document.getElementById('search-contracts-input').value.trim());
+      const status = encodeURIComponent(document.getElementById('filter-status-select').value);
       const [stats, list] = await Promise.all([
         apiFetch('/api/admin/stats'),
-        apiFetch(`/api/admin/contracts?q=${encodeURIComponent(document.getElementById('search-contracts-input').value.trim())}&status=${encodeURIComponent(document.getElementById('filter-status-select').value)}`)
+        apiFetch(`/api/admin/contracts?q=${q}&status=${status}&page=${state.page}&page_size=${state.pageSize}`)
       ]);
 
       document.getElementById('stat-total').textContent = stats.total;
@@ -117,6 +154,7 @@
       }
 
       renderContractsTable(list.contracts || []);
+      renderPagination(list.pagination);
     } catch (err) {
       showToast(err.message);
     }
@@ -245,6 +283,7 @@
           CREATED: 'แอดมินสร้างลิงก์สัญญา',
           VIEWED: 'ลูกค้าเปิดดูลิงก์สัญญา',
           SIGNED: 'ลูกค้าลงนามสัญญาสำเร็จ',
+          UNLOCKED: 'ยืนยันเลขท้ายเบอร์โทรเปิดดูใบสัญญา',
           VERIFIED: 'ตรวจสอบความถูกต้องสัญญา'
         };
         logsTbody.innerHTML = data.ip_logs.map((l) => `
@@ -533,11 +572,16 @@
       document.getElementById('set-shop-contact').value = s.shop_contact || '';
       document.getElementById('set-watermark-text').value = s.watermark_text || '';
       document.getElementById('set-allow-walkin').checked = Boolean(s.allow_walkin);
+      const reqIdEl = document.getElementById('set-require-id-photo');
+      if (reqIdEl) reqIdEl.checked = s.require_id_photo !== false;
       document.getElementById('set-discord-webhook').value = s.discord_webhook_url || '';
       document.getElementById('set-line-channel-token').value = s.line_channel_token || '';
       document.getElementById('set-line-target-id').value = s.line_target_id || '';
       document.getElementById('set-line-notify-token').value = s.line_notify_token || '';
       document.getElementById('set-new-password').value = '';
+      if (s.using_default_password !== undefined) {
+        updateDefaultPasswordBanner(Boolean(s.using_default_password));
+      }
     } catch (err) {
       showToast(err.message);
     }
@@ -547,13 +591,15 @@
     document.getElementById('settings-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await apiFetch('/api/admin/settings', {
+        const reqIdEl = document.getElementById('set-require-id-photo');
+        const res = await apiFetch('/api/admin/settings', {
           method: 'PUT',
           body: JSON.stringify({
             shop_name: document.getElementById('set-shop-name').value,
             shop_contact: document.getElementById('set-shop-contact').value,
             watermark_text: document.getElementById('set-watermark-text').value,
             allow_walkin: document.getElementById('set-allow-walkin').checked,
+            require_id_photo: reqIdEl ? reqIdEl.checked : true,
             discord_webhook_url: document.getElementById('set-discord-webhook').value,
             line_channel_token: document.getElementById('set-line-channel-token').value,
             line_target_id: document.getElementById('set-line-target-id').value,
@@ -561,6 +607,13 @@
             new_password: document.getElementById('set-new-password').value
           })
         });
+        if (res.token) {
+          state.token = res.token;
+          safeStorage.set('rov_admin_token', res.token);
+        }
+        if (res.using_default_password !== undefined) {
+          updateDefaultPasswordBanner(Boolean(res.using_default_password));
+        }
         state.shopName = document.getElementById('set-shop-name').value.trim() || state.shopName;
         document.getElementById('admin-header-shop-name').textContent = state.shopName;
         document.getElementById('set-new-password').value = '';
@@ -625,6 +678,7 @@
         }
         state.token = data.token;
         safeStorage.set('rov_admin_token', data.token);
+        updateDefaultPasswordBanner(Boolean(data.using_default_password));
         document.getElementById('admin-password-input').value = '';
         showWorkspace();
         switchTab('contracts');
@@ -641,6 +695,20 @@
       showLogin();
     });
 
+    const jumpPwBtn = document.getElementById('btn-jump-change-pw');
+    if (jumpPwBtn) {
+      jumpPwBtn.addEventListener('click', () => {
+        switchTab('settings');
+        setTimeout(() => {
+          const pwIn = document.getElementById('set-new-password');
+          if (pwIn) {
+            pwIn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            pwIn.focus();
+          }
+        }, 120);
+      });
+    }
+
     document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
@@ -651,9 +719,34 @@
     let searchTimer = null;
     document.getElementById('search-contracts-input').addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(loadStatsAndContracts, 260);
+      searchTimer = setTimeout(() => {
+        state.page = 1;
+        loadContractsPage();
+      }, 260);
     });
-    document.getElementById('filter-status-select').addEventListener('change', loadStatsAndContracts);
+    document.getElementById('filter-status-select').addEventListener('change', () => {
+      state.page = 1;
+      loadContractsPage();
+    });
+
+    const prevBtn = document.getElementById('btn-page-prev');
+    const nextBtn = document.getElementById('btn-page-next');
+    if (prevBtn) {
+      prevBtn.addEventListener('click', () => {
+        if (state.page > 1) {
+          state.page--;
+          loadContractsPage();
+        }
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (state.page < state.totalPages) {
+          state.page++;
+          loadContractsPage();
+        }
+      });
+    }
   }
 
   async function init() {
@@ -666,6 +759,7 @@
       const me = await apiFetch('/api/admin/me');
       state.shopName = me.shop_name || state.shopName;
       document.getElementById('admin-header-shop-name').textContent = state.shopName;
+      updateDefaultPasswordBanner(Boolean(me.using_default_password));
       showWorkspace();
       loadStatsAndContracts();
     } catch {

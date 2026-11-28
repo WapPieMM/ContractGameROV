@@ -351,7 +351,7 @@
   }
 
   function say(msg, ms) {
-    if (!mascot.bubble) return;
+    if (!mascot.bubble || (mascot.el && mascot.el.classList.contains('is-minimized'))) return;
     mascot.bubble.textContent = msg;
     mascot.bubble.classList.add('show');
     clearTimeout(mascot.timer);
@@ -359,7 +359,7 @@
   }
 
   function hop() {
-    if (!mascot.el) return;
+    if (!mascot.el || mascot.el.classList.contains('is-minimized')) return;
     mascot.el.classList.remove('is-happy');
     void mascot.el.offsetWidth;
     mascot.el.classList.add('is-happy');
@@ -373,14 +373,39 @@
     el.setAttribute('role', 'button');
     el.setAttribute('tabindex', '0');
     el.setAttribute('aria-label', 'น้องกระต่ายผู้ช่วย');
-    el.innerHTML = `<div class="bunny-bubble" role="status" aria-live="polite"></div><div class="bunny-mascot-body">${MASCOT_SVG}</div>`;
+    el.innerHTML = `
+      <button type="button" class="bunny-min-btn" title="ย่อ/ขยายน้องกระต่าย" aria-label="ย่อหรือขยายน้องกระต่าย">−</button>
+      <div class="bunny-mini-pill" aria-hidden="true">🐰</div>
+      <div class="bunny-bubble" role="status" aria-live="polite"></div>
+      <div class="bunny-mascot-body">${MASCOT_SVG}</div>
+    `;
     document.body.appendChild(el);
     mascot.el = el;
     mascot.body = el.querySelector('.bunny-mascot-body');
     mascot.bubble = el.querySelector('.bunny-bubble');
     mascot.eyes = el.querySelector('.m-eye');
+    const minBtn = el.querySelector('.bunny-min-btn');
+
+    function setMinimized(min) {
+      el.classList.toggle('is-minimized', min);
+      if (min) mascot.bubble.classList.remove('show');
+      minBtn.textContent = min ? '+' : '−';
+      try { sessionStorage.setItem('rov_bunny_min', min ? '1' : '0'); } catch {}
+    }
+
+    try {
+      if (sessionStorage.getItem('rov_bunny_min') === '1') setMinimized(true);
+    } catch {}
+
+    minBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setMinimized(!el.classList.contains('is-minimized'));
+    });
 
     const onActivate = () => {
+      if (el.classList.contains('is-minimized')) {
+        setMinimized(false);
+      }
       const page = detectPage();
       say(pick(TIPS[page] || TIPS.form));
       hop();
@@ -392,6 +417,7 @@
 
     if (!reduceMotion && finePointer) {
       window.addEventListener('pointermove', (e) => {
+        if (el.classList.contains('is-minimized')) return;
         const r = el.getBoundingClientRect();
         const cx = r.left + r.width / 2, cy = r.top + r.height * 0.6;
         const dx = e.clientX - cx, dy = e.clientY - cy;
@@ -404,12 +430,37 @@
       }, { passive: true });
     }
 
+    // Auto-duck on small viewports when typing or drawing on canvases so it never blocks controls
+    const isSmallScreen = () => window.innerWidth <= 820;
+    document.addEventListener('focusin', (e) => {
+      if (!isSmallScreen()) return;
+      if (e.target && e.target.matches && e.target.matches('input, textarea, select')) {
+        el.classList.add('is-hidden-low');
+        mascot.bubble.classList.remove('show');
+      }
+    });
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const active = document.activeElement;
+        if (!active || !active.matches || !active.matches('input, textarea, select')) {
+          el.classList.remove('is-hidden-low');
+        }
+      }, 150);
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target && (e.target.id === 'signature-canvas' || e.target.id === 'id-editor-canvas')) {
+        el.classList.add('is-hidden-low');
+        mascot.bubble.classList.remove('show');
+      }
+    });
+
     // greet once
-    setTimeout(() => say(TIPS[detectPage()][0], 5000), 1200);
+    setTimeout(() => say(TIPS[detectPage()][0], 4500), 1200);
 
     // cheer when the customer finishes a signature stroke
     let lastCheer = 0;
     document.addEventListener('pointerup', (e) => {
+      el.classList.remove('is-hidden-low');
       if (!e.target || e.target.id !== 'signature-canvas') return;
       const now = Date.now();
       if (now - lastCheer < 6000) return;

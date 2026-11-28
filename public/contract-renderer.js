@@ -228,15 +228,126 @@
     }
   }
 
-  async function exportContractPng(contract, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
-    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto, useRawIdPhoto);
-    const dataUrl = canvas.toDataURL('image/png');
+  function detectInAppBrowser() {
+    const ua = String((global.navigator && global.navigator.userAgent) || '');
+    if (/Line\//i.test(ua)) return 'LINE';
+    if (/FBAN|FBAV|Messenger/i.test(ua)) return 'Facebook / Messenger';
+    if (/Instagram/i.test(ua)) return 'Instagram';
+    if (/TikTok|BytedanceWebview/i.test(ua)) return 'TikTok';
+    return '';
+  }
+
+  function isMobileDevice() {
+    const ua = String((global.navigator && global.navigator.userAgent) || '');
+    return /Android|iPhone|iPad|iPod/i.test(ua);
+  }
+
+  function openExternalBrowser(rawUrl) {
+    const target = new URL(rawUrl || global.location.href);
+    target.searchParams.set('openExternalBrowser', '1');
+    const finalUrl = target.toString();
+    const inApp = detectInAppBrowser();
+    if (inApp === 'LINE') {
+      global.location.href = finalUrl;
+      return;
+    }
+    if (global.navigator && global.navigator.clipboard) {
+      global.navigator.clipboard.writeText(finalUrl).then(() => {
+        showToast('คัดลอกลิงก์แล้ว กรุณากดปุ่ม ⋯ มุมขวาบนแล้วเลือก "เปิดในเบราว์เซอร์หลัก"');
+      }).catch(() => {
+        global.prompt('คัดลอกลิงก์ไปเปิดใน Safari / Chrome:', finalUrl);
+      });
+    } else {
+      global.prompt('คัดลอกลิงก์ไปเปิดใน Safari / Chrome:', finalUrl);
+    }
+  }
+
+  function canvasToBlob(canvas, type, quality) {
+    return new Promise((resolve) => {
+      if (canvas.toBlob) {
+        canvas.toBlob((blob) => resolve(blob), type, quality);
+      } else {
+        const dataUrl = canvas.toDataURL(type, quality);
+        const bin = atob(dataUrl.split(',')[1]);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        resolve(new Blob([arr], { type }));
+      }
+    });
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.download = `${contract.contract_no || 'RoV-Contract'}.png`;
-    link.href = dataUrl;
+    link.download = filename;
+    link.href = url;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  async function tryNativeFileShare(blob, filename, title) {
+    try {
+      if (!global.navigator || !global.navigator.canShare || !global.navigator.share) return 'unsupported';
+      const file = new File([blob], filename, { type: blob.type });
+      if (!global.navigator.canShare({ files: [file] })) return 'unsupported';
+      await global.navigator.share({ files: [file], title: title || filename });
+      return 'shared';
+    } catch (err) {
+      if (err && err.name === 'AbortError') return 'aborted';
+      return 'failed';
+    }
+  }
+
+  function openSavePreviewModal(previewDataUrl, filename, inAppName) {
+    let modal = document.getElementById('inapp-save-preview-modal');
+    if (modal) modal.remove();
+    modal = document.createElement('div');
+    modal.id = 'inapp-save-preview-modal';
+    modal.className = 'modal-backdrop';
+    modal.innerHTML = `
+      <div class="modal-panel" style="max-width:600px;">
+        <div class="modal-header">
+          <strong>บันทึกใบสัญญาลงโทรศัพท์ (${esc(filename)})</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-close-save-preview">ปิด</button>
+        </div>
+        <div class="modal-body">
+          <div class="callout callout-amber" style="margin-top:0;margin-bottom:0.85rem;">
+            ${inAppName ? `คุณกำลังเปิดผ่านแอป <strong>${esc(inAppName)}</strong> ซึ่งอาจบล็อกการดาวน์โหลดไฟล์อัตโนมัติ — ` : ''}
+            <strong>แตะค้างที่รูปใบสัญญาด้านล่าง</strong> แล้วเลือก <strong>"บันทึกรูปภาพ"</strong> หรือกดเปิดในเบราว์เซอร์หลัก
+          </div>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.85rem;">
+            <button type="button" class="btn btn-primary btn-sm" id="btn-preview-open-ext">เปิดใน Safari / Chrome</button>
+          </div>
+          <div style="max-height:62vh;overflow:auto;border:2px solid var(--pink-200);border-radius:14px;padding:0.5rem;background:var(--pink-50);text-align:center;">
+            <img src="${previewDataUrl}" alt="แตะค้างเพื่อบันทึกรูปใบสัญญา" style="max-width:100%;height:auto;border-radius:8px;" />
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+    modal.querySelector('#btn-close-save-preview').addEventListener('click', () => modal.remove());
+    modal.querySelector('#btn-preview-open-ext').addEventListener('click', () => openExternalBrowser());
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+  }
+
+  async function exportContractPng(contract, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
+    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto, useRawIdPhoto);
+    const filename = `${contract.contract_no || 'RoV-Contract'}.png`;
+    const blob = await canvasToBlob(canvas, 'image/png');
+    const inApp = detectInAppBrowser();
+
+    if (inApp || isMobileDevice()) {
+      const shareRes = await tryNativeFileShare(blob, filename, `ใบสัญญา ${contract.contract_no || ''}`);
+      if (shareRes === 'shared' || shareRes === 'aborted') return;
+      if (inApp) {
+        openSavePreviewModal(canvas.toDataURL('image/png'), filename, inApp);
+        return;
+      }
+    }
+
+    triggerBlobDownload(blob, filename);
   }
 
   async function exportContractPdf(contract, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
@@ -283,7 +394,20 @@
       }
     }
 
-    pdf.save(`${contract.contract_no || 'RoV-Contract'}.pdf`);
+    const filename = `${contract.contract_no || 'RoV-Contract'}.pdf`;
+    const inApp = detectInAppBrowser();
+    const pdfBlob = pdf.output('blob');
+
+    if (inApp || isMobileDevice()) {
+      const shareRes = await tryNativeFileShare(pdfBlob, filename, `ใบสัญญา ${contract.contract_no || ''}`);
+      if (shareRes === 'shared' || shareRes === 'aborted') return;
+      if (inApp) {
+        openSavePreviewModal(imgData, filename, inApp);
+        return;
+      }
+    }
+
+    triggerBlobDownload(pdfBlob, filename);
   }
 
   function showToast(message) {
@@ -311,9 +435,12 @@
     fmtThaiDate,
     fmtThaiDateTime,
     statusLabel,
+    detectInAppBrowser,
+    openExternalBrowser,
     renderContractDocumentHtml,
     exportContractPng,
     exportContractPdf,
     showToast
   };
 })(window);
+

@@ -60,12 +60,97 @@ function buildDefaultSettings() {
     shop_contact: 'ติดต่อแอดมินผ่านแชทหลักของทางร้าน',
     watermark_text: 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น',
     allow_walkin: '1',
+    require_id_photo: '1',
     discord_webhook_url: '',
     line_channel_token: '',
     line_target_id: '',
     line_notify_token: '',
     admin_password_hash: hashPassword(defaultAdminPassword)
   };
+}
+
+const STORAGE_BUCKET = 'contract-assets';
+const STORAGE_PREFIX = `sb://${STORAGE_BUCKET}/`;
+let storageBucketState = 'unknown'; // 'unknown' | 'ready' | 'unavailable'
+
+async function ensureStorageBucket() {
+  if (!useSupabase) return false;
+  if (storageBucketState === 'ready') return true;
+  if (storageBucketState === 'unavailable') return false;
+  try {
+    const { data, error } = await supabase.storage.getBucket(STORAGE_BUCKET);
+    if (data && !error) {
+      storageBucketState = 'ready';
+      return true;
+    }
+    const created = await supabase.storage.createBucket(STORAGE_BUCKET, { public: false });
+    if (!created.error) {
+      storageBucketState = 'ready';
+      return true;
+    }
+  } catch {}
+  storageBucketState = 'unavailable';
+  return false;
+}
+
+function parseDataUrl(dataUrl) {
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!m) return null;
+  const mime = m[1].toLowerCase();
+  const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+  return { mime, ext, buffer: Buffer.from(m[2], 'base64') };
+}
+
+async function offloadDataUrlToStorage(dataUrl, keyBase) {
+  if (!dataUrl || !String(dataUrl).startsWith('data:image/')) return dataUrl;
+  if (!(await ensureStorageBucket())) return dataUrl;
+  const parsed = parseDataUrl(dataUrl);
+  if (!parsed) return dataUrl;
+  const objectPath = `contracts/${keyBase}.${parsed.ext}`;
+  const { error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(objectPath, parsed.buffer, { contentType: parsed.mime, upsert: true });
+  if (error) return dataUrl;
+  return `${STORAGE_PREFIX}${objectPath}`;
+}
+
+async function resolveStorageRefToDataUrl(val) {
+  if (!val || !useSupabase || !String(val).startsWith(STORAGE_PREFIX)) return val;
+  const objectPath = String(val).slice(STORAGE_PREFIX.length);
+  try {
+    const { data, error } = await supabase.storage.from(STORAGE_BUCKET).download(objectPath);
+    if (error || !data) return '';
+    const arrBuf = await data.arrayBuffer();
+    const mime = data.type || (objectPath.endsWith('.png') ? 'image/png' : 'image/jpeg');
+    return `data:${mime};base64,${Buffer.from(arrBuf).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+
+async function hydrateContractMedia(row) {
+  if (!row || !useSupabase) return row;
+  const [idImg, rawImg, sigImg] = await Promise.all([
+    resolveStorageRefToDataUrl(row.id_card_image),
+    resolveStorageRefToDataUrl(row.id_card_raw_image),
+    resolveStorageRefToDataUrl(row.signature_image)
+  ]);
+  return {
+    ...row,
+    id_card_image: idImg || '',
+    id_card_raw_image: rawImg || '',
+    signature_image: sigImg || ''
+  };
+}
+
+async function removeContractStorageObjects(row) {
+  if (!row || !useSupabase) return;
+  const paths = [row.id_card_image, row.id_card_raw_image, row.signature_image]
+    .filter((v) => v && String(v).startsWith(STORAGE_PREFIX))
+    .map((v) => String(v).slice(STORAGE_PREFIX.length));
+  if (paths.length > 0) {
+    await supabase.storage.from(STORAGE_BUCKET).remove(paths).catch(() => {});
+  }
 }
 
 function normalizeContractRow(row) {
@@ -285,7 +370,7 @@ async function getLastViewedLog(contractId) {
   return logs.length ? logs[logs.length - 1] : null;
 }
 
-async function getContractByToken(token) {
+async function getContractByToken(token, { hydrateMedia = true } = {}) {
   if (useSupabase) {
     const { data, error } = await supabase
       .from('contracts')
@@ -293,7 +378,8 @@ async function getContractByToken(token) {
       .eq('token', token)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    const norm = normalizeContractRow(data);
+    return hydrateMedia ? hydrateContractMedia(norm) : norm;
   }
 
   const store = readLocalStore();
@@ -301,12 +387,20 @@ async function getContractByToken(token) {
   return normalizeContractRow(found);
 }
 
+const VERIFY_COLUMNS = [
+  'id', 'contract_no', 'token', 'status', 'created_by',
+  'game_name', 'account_code', 'total_price', 'down_payment', 'remaining_balance',
+  'installment_count', 'installment_amount', 'paid_installments',
+  'buyer_fullname', 'signed_ip', 'device_summary', 'document_hash',
+  'created_at', 'signed_at'
+].join(', ');
+
 async function getContractByNo(contractNo) {
   const upper = String(contractNo || '').trim().toUpperCase();
   if (useSupabase) {
     const { data, error } = await supabase
       .from('contracts')
-      .select('*')
+      .select(VERIFY_COLUMNS)
       .ilike('contract_no', upper)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -327,8 +421,8 @@ async function getContractById(id) {
       .eq('id', numId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const hydrated = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
-    return hydrated;
+    const sidecarHydrated = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
+    return hydrateContractMedia(sidecarHydrated);
   }
 
   const store = readLocalStore();
@@ -347,8 +441,24 @@ async function generateUniqueContractNo() {
 
 async function createContract(record) {
   const nowIso = new Date().toISOString();
+  const contractNo = record.contract_no || (await generateUniqueContractNo());
+  const rawIdCard = record.id_card_image || '';
+  const rawIdCardOrig = record.id_card_raw_image || '';
+  const rawSig = record.signature_image || '';
+
+  let storedIdCard = rawIdCard;
+  let storedIdCardOrig = rawIdCardOrig;
+  let storedSig = rawSig;
+  if (useSupabase && (rawIdCard || rawIdCardOrig || rawSig)) {
+    [storedIdCard, storedIdCardOrig, storedSig] = await Promise.all([
+      offloadDataUrlToStorage(rawIdCard, `${contractNo}-id`),
+      offloadDataUrlToStorage(rawIdCardOrig, `${contractNo}-id-raw`),
+      offloadDataUrlToStorage(rawSig, `${contractNo}-sig`)
+    ]);
+  }
+
   const payload = {
-    contract_no: record.contract_no || (await generateUniqueContractNo()),
+    contract_no: contractNo,
     token: record.token || generateToken(),
     status: record.status || 'pending',
     created_by: record.created_by || 'admin',
@@ -375,8 +485,8 @@ async function createContract(record) {
     id_doc_type: record.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)',
     id_doc_fullname: record.id_doc_fullname || '',
     verification_date: record.verification_date || '',
-    id_card_image: record.id_card_image || '',
-    id_card_raw_image: record.id_card_raw_image || '',
+    id_card_image: storedIdCard,
+    id_card_raw_image: storedIdCardOrig,
 
     emergency_name: record.emergency_name || '',
     emergency_relation: record.emergency_relation || '',
@@ -389,7 +499,7 @@ async function createContract(record) {
     consent_truth: Boolean(record.consent_truth),
     consent_no_hijack: Boolean(record.consent_no_hijack),
     consent_blacklist: Boolean(record.consent_blacklist),
-    signature_image: record.signature_image || '',
+    signature_image: storedSig,
     signer_printed_name: record.signer_printed_name || '',
 
     signed_ip: record.signed_ip || '',
@@ -432,8 +542,12 @@ async function createContract(record) {
         id_card_raw_image: payload.id_card_raw_image,
         consent_blacklist: payload.consent_blacklist
       });
-      if (payload.id_card_raw_image) normalized.id_card_raw_image = payload.id_card_raw_image;
       if (payload.consent_blacklist) normalized.consent_blacklist = true;
+    }
+    if (normalized) {
+      normalized.id_card_image = rawIdCard;
+      normalized.id_card_raw_image = rawIdCardOrig;
+      normalized.signature_image = rawSig;
     }
     return normalized;
   }
@@ -447,6 +561,22 @@ async function createContract(record) {
 
 async function updateContractSign(id, updates) {
   const numId = Number(id);
+  const keyPrefix = updates.contract_no || `id-${numId}`;
+  const rawIdCard = updates.id_card_image || '';
+  const rawIdCardOrig = updates.id_card_raw_image || '';
+  const rawSig = updates.signature_image || '';
+
+  let storedIdCard = rawIdCard;
+  let storedIdCardOrig = rawIdCardOrig;
+  let storedSig = rawSig;
+  if (useSupabase && (rawIdCard || rawIdCardOrig || rawSig)) {
+    [storedIdCard, storedIdCardOrig, storedSig] = await Promise.all([
+      offloadDataUrlToStorage(rawIdCard, `${keyPrefix}-id`),
+      offloadDataUrlToStorage(rawIdCardOrig, `${keyPrefix}-id-raw`),
+      offloadDataUrlToStorage(rawSig, `${keyPrefix}-sig`)
+    ]);
+  }
+
   const payload = {
     status: 'signed',
     buyer_fullname: updates.buyer_fullname,
@@ -458,8 +588,8 @@ async function updateContractSign(id, updates) {
     id_doc_type: updates.id_doc_type,
     id_doc_fullname: updates.id_doc_fullname,
     verification_date: updates.verification_date,
-    id_card_image: updates.id_card_image || '',
-    id_card_raw_image: updates.id_card_raw_image || '',
+    id_card_image: storedIdCard,
+    id_card_raw_image: storedIdCardOrig,
     emergency_name: updates.emergency_name,
     emergency_relation: updates.emergency_relation,
     emergency_phone: updates.emergency_phone,
@@ -469,7 +599,7 @@ async function updateContractSign(id, updates) {
     consent_truth: true,
     consent_no_hijack: true,
     consent_blacklist: true,
-    signature_image: updates.signature_image,
+    signature_image: storedSig,
     signer_printed_name: updates.signer_printed_name,
     signed_ip: updates.signed_ip,
     public_ip: updates.public_ip,
@@ -510,8 +640,12 @@ async function updateContractSign(id, updates) {
         id_card_raw_image: payload.id_card_raw_image,
         consent_blacklist: payload.consent_blacklist
       });
-      if (payload.id_card_raw_image) normalized.id_card_raw_image = payload.id_card_raw_image;
       if (payload.consent_blacklist) normalized.consent_blacklist = true;
+    }
+    if (normalized) {
+      normalized.id_card_image = rawIdCard;
+      normalized.id_card_raw_image = rawIdCardOrig;
+      normalized.signature_image = rawSig;
     }
     return normalized;
   }
@@ -536,10 +670,10 @@ async function patchContractAdmin(id, updates) {
       .from('contracts')
       .update(payload)
       .eq('id', numId)
-      .select('*')
+      .select(LIST_COLUMNS)
       .single();
     if (error) throw new Error(error.message);
-    return hydrateSupabaseContractSidecar(normalizeContractRow(data));
+    return normalizeContractRow(data);
   }
 
   const store = readLocalStore();
@@ -553,6 +687,14 @@ async function patchContractAdmin(id, updates) {
 async function deleteContract(id) {
   const numId = Number(id);
   if (useSupabase) {
+    const { data: existing } = await supabase
+      .from('contracts')
+      .select('id_card_image, id_card_raw_image, signature_image')
+      .eq('id', numId)
+      .maybeSingle();
+    if (existing) {
+      await removeContractStorageObjects(existing);
+    }
     const { error } = await supabase.from('contracts').delete().eq('id', numId);
     if (error) throw new Error(error.message);
     await deleteSupabaseContractSidecar(numId);
@@ -575,88 +717,73 @@ const LIST_COLUMNS = [
   'admin_notes', 'created_at', 'signed_at'
 ].join(', ');
 
-async function fetchAllContractsLight() {
-  if (useSupabase) {
-    const { data, error } = await supabase
-      .from('contracts')
-      .select(LIST_COLUMNS)
-      .order('id', { ascending: false })
-      .limit(500);
-    if (error) throw new Error(error.message);
-    return (data || []).map(normalizeContractRow);
-  }
-
-  const store = readLocalStore();
-  return [...store.contracts]
-    .sort((a, b) => Number(b.id) - Number(a.id))
-    .slice(0, 500)
-    .map((c) => {
-      const copy = { ...c };
-      delete copy.id_card_image;
-      delete copy.id_card_raw_image;
-      delete copy.signature_image;
-      return normalizeContractRow(copy);
-    });
+function sanitizePostgrestTerm(raw) {
+  return String(raw || '').replace(/[,()%_*\\]/g, ' ').trim();
 }
 
-async function listContracts({ q = '', status = 'all' } = {}) {
-  const allRows = await fetchAllContractsLight();
+async function listContracts({ q = '', status = 'all', page = 1, pageSize = 25 } = {}) {
+  const safePage = Math.max(1, parseInt(page, 10) || 1);
+  const safePageSize = Math.min(100, Math.max(5, parseInt(pageSize, 10) || 25));
+  const from = (safePage - 1) * safePageSize;
+  const to = from + safePageSize - 1;
 
-  // Build frequency maps for duplicate IP & duplicate phone anti-fraud badges
-  const ipCounts = new Map();
-  const phoneCounts = new Map();
-  for (const c of allRows) {
-    if (c.signed_ip && c.signed_ip !== 'unknown') {
-      ipCounts.set(c.signed_ip, (ipCounts.get(c.signed_ip) || 0) + 1);
-    }
-    if (c.buyer_phone) {
-      phoneCounts.set(c.buyer_phone, (phoneCounts.get(c.buyer_phone) || 0) + 1);
-    }
-  }
+  if (useSupabase) {
+    let query = supabase
+      .from('contracts')
+      .select(LIST_COLUMNS, { count: 'exact' })
+      .order('id', { ascending: false });
 
-  // Log counts per contract
-  const logCounts = new Map();
-  if (useSupabase && allRows.length > 0) {
-    const ids = allRows.map((c) => c.id);
-    const { data: logs } = await supabase
-      .from('ip_logs')
-      .select('contract_id')
-      .in('contract_id', ids);
-    for (const l of logs || []) {
-      const cid = Number(l.contract_id);
-      logCounts.set(cid, (logCounts.get(cid) || 0) + 1);
+    if (status && status !== 'all') {
+      query = query.eq('status', status);
     }
-  } else if (!useSupabase) {
-    const store = readLocalStore();
-    for (const l of store.ip_logs) {
-      const cid = Number(l.contract_id);
-      logCounts.set(cid, (logCounts.get(cid) || 0) + 1);
+
+    const cleanQ = sanitizePostgrestTerm(q);
+    if (cleanQ) {
+      const cols = [
+        'contract_no', 'buyer_fullname', 'buyer_nickname',
+        'buyer_phone', 'buyer_contact_channel', 'account_code',
+        'signed_ip', 'public_ip'
+      ];
+      query = query.or(cols.map((col) => `${col}.ilike.%${cleanQ}%`).join(','));
     }
-  }
 
-  const queryLower = String(q || '').trim().toLowerCase();
+    const { data, error, count } = await query.range(from, to);
+    if (error) throw new Error(error.message);
 
-  return allRows
-    .filter((c) => {
-      if (status !== 'all' && c.status !== status) return false;
-      if (!queryLower) return true;
-      const haystack = [
-        c.contract_no,
-        c.buyer_fullname,
-        c.buyer_nickname,
-        c.buyer_phone,
-        c.buyer_contact_channel,
-        c.account_code,
-        c.signed_ip,
-        c.public_ip
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(queryLower);
-    })
-    .slice(0, 300)
-    .map((c) => ({
+    const pageRows = (data || []).map(normalizeContractRow);
+    const total = Number(count || 0);
+
+    // Targeted duplicate IP, duplicate phone, and log count lookups ONLY for rows on this page
+    const pageIps = [...new Set(pageRows.map((c) => c.signed_ip).filter((ip) => ip && ip !== 'unknown'))];
+    const pagePhones = [...new Set(pageRows.map((c) => c.buyer_phone).filter(Boolean))];
+    const pageIds = pageRows.map((c) => c.id);
+
+    const ipCounts = new Map();
+    const phoneCounts = new Map();
+    const logCounts = new Map();
+
+    await Promise.all([
+      pageIps.length
+        ? supabase.from('contracts').select('signed_ip').in('signed_ip', pageIps).then(({ data: rows }) => {
+            for (const r of rows || []) ipCounts.set(r.signed_ip, (ipCounts.get(r.signed_ip) || 0) + 1);
+          })
+        : Promise.resolve(),
+      pagePhones.length
+        ? supabase.from('contracts').select('buyer_phone').in('buyer_phone', pagePhones).then(({ data: rows }) => {
+            for (const r of rows || []) phoneCounts.set(r.buyer_phone, (phoneCounts.get(r.buyer_phone) || 0) + 1);
+          })
+        : Promise.resolve(),
+      pageIds.length
+        ? supabase.from('ip_logs').select('contract_id').in('contract_id', pageIds).then(({ data: rows }) => {
+            for (const l of rows || []) {
+              const cid = Number(l.contract_id);
+              logCounts.set(cid, (logCounts.get(cid) || 0) + 1);
+            }
+          })
+        : Promise.resolve()
+    ]);
+
+    const contracts = pageRows.map((c) => ({
       ...c,
       same_ip_count: c.signed_ip && c.signed_ip !== 'unknown'
         ? Math.max(0, (ipCounts.get(c.signed_ip) || 1) - 1)
@@ -666,10 +793,103 @@ async function listContracts({ q = '', status = 'all' } = {}) {
         : 0,
       log_count: logCounts.get(c.id) || 0
     }));
+
+    return {
+      contracts,
+      pagination: {
+        page: safePage,
+        pageSize: safePageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / safePageSize))
+      }
+    };
+  }
+
+  // Local Demo Store
+  const store = readLocalStore();
+  const allRows = [...store.contracts]
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .map((c) => {
+      const copy = { ...c };
+      delete copy.id_card_image;
+      delete copy.id_card_raw_image;
+      delete copy.signature_image;
+      return normalizeContractRow(copy);
+    });
+
+  const ipCounts = new Map();
+  const phoneCounts = new Map();
+  const logCounts = new Map();
+
+  for (const c of allRows) {
+    if (c.signed_ip && c.signed_ip !== 'unknown') {
+      ipCounts.set(c.signed_ip, (ipCounts.get(c.signed_ip) || 0) + 1);
+    }
+    if (c.buyer_phone) {
+      phoneCounts.set(c.buyer_phone, (phoneCounts.get(c.buyer_phone) || 0) + 1);
+    }
+  }
+  for (const l of store.ip_logs) {
+    const cid = Number(l.contract_id);
+    logCounts.set(cid, (logCounts.get(cid) || 0) + 1);
+  }
+
+  const queryLower = String(q || '').trim().toLowerCase();
+  const filtered = allRows.filter((c) => {
+    if (status !== 'all' && c.status !== status) return false;
+    if (!queryLower) return true;
+    const haystack = [
+      c.contract_no,
+      c.buyer_fullname,
+      c.buyer_nickname,
+      c.buyer_phone,
+      c.buyer_contact_channel,
+      c.account_code,
+      c.signed_ip,
+      c.public_ip
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(queryLower);
+  });
+
+  const total = filtered.length;
+  const contracts = filtered.slice(from, to + 1).map((c) => ({
+    ...c,
+    same_ip_count: c.signed_ip && c.signed_ip !== 'unknown'
+      ? Math.max(0, (ipCounts.get(c.signed_ip) || 1) - 1)
+      : 0,
+    same_phone_count: c.buyer_phone
+      ? Math.max(0, (phoneCounts.get(c.buyer_phone) || 1) - 1)
+      : 0,
+    log_count: logCounts.get(c.id) || 0
+  }));
+
+  return {
+    contracts,
+    pagination: {
+      page: safePage,
+      pageSize: safePageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / safePageSize))
+    }
+  };
 }
 
 async function getStats() {
-  const allRows = await fetchAllContractsLight();
+  let rows = [];
+  if (useSupabase) {
+    const { data, error } = await supabase
+      .from('contracts')
+      .select('status, total_price, signed_ip')
+      .limit(5000);
+    if (error) throw new Error(error.message);
+    rows = data || [];
+  } else {
+    rows = readLocalStore().contracts;
+  }
+
   let pending = 0;
   let signed = 0;
   let completed = 0;
@@ -677,7 +897,7 @@ async function getStats() {
   let totalVolume = 0;
   const ipCounts = new Map();
 
-  for (const c of allRows) {
+  for (const c of rows) {
     if (c.status === 'pending') pending++;
     else if (c.status === 'signed') {
       signed++;
@@ -700,7 +920,7 @@ async function getStats() {
   }
 
   return {
-    total: allRows.length,
+    total: rows.length,
     pending,
     signed,
     completed,
@@ -718,7 +938,8 @@ async function getContractIpLogs(contractId) {
       .from('ip_logs')
       .select('*')
       .eq('contract_id', numId)
-      .order('id', { ascending: false });
+      .order('id', { ascending: false })
+      .limit(100);
     if (error) throw new Error(error.message);
     return data || [];
   }
@@ -731,21 +952,37 @@ async function getContractIpLogs(contractId) {
 
 async function getRelatedContracts(contractId, signedIp, buyerPhone) {
   const numId = Number(contractId);
-  const validIp = signedIp && signedIp !== 'unknown' ? signedIp : '';
-  const validPhone = buyerPhone || '';
+  const validIp = signedIp && signedIp !== 'unknown' ? sanitizePostgrestTerm(signedIp) : '';
+  const validPhone = buyerPhone ? sanitizePostgrestTerm(buyerPhone) : '';
   if (!validIp && !validPhone) return [];
 
-  const allRows = await fetchAllContractsLight();
-  return allRows
+  if (useSupabase) {
+    const orParts = [];
+    if (validIp) orParts.push(`signed_ip.eq.${validIp}`);
+    if (validPhone) orParts.push(`buyer_phone.eq.${validPhone}`);
+    const { data, error } = await supabase
+      .from('contracts')
+      .select('id, contract_no, status, buyer_fullname, buyer_phone, signed_ip, signed_at')
+      .neq('id', numId)
+      .or(orParts.join(','))
+      .order('id', { ascending: false })
+      .limit(20);
+    if (error) throw new Error(error.message);
+    return (data || []).map(normalizeContractRow);
+  }
+
+  const store = readLocalStore();
+  return [...store.contracts]
+    .sort((a, b) => Number(b.id) - Number(a.id))
     .filter((c) => {
-      if (c.id === numId) return false;
+      if (Number(c.id) === numId) return false;
       const ipMatch = validIp && c.signed_ip === validIp;
       const phoneMatch = validPhone && c.buyer_phone === validPhone;
       return Boolean(ipMatch || phoneMatch);
     })
     .slice(0, 20)
     .map((c) => ({
-      id: c.id,
+      id: Number(c.id),
       contract_no: c.contract_no,
       status: c.status,
       buyer_fullname: c.buyer_fullname,

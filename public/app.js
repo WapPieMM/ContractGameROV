@@ -5,17 +5,26 @@
     fmtThaiDate,
     fmtThaiDateTime,
     statusLabel,
+    detectInAppBrowser,
+    openExternalBrowser,
     renderContractDocumentHtml,
     exportContractPng,
     exportContractPdf,
     showToast
   } = window.ContractRenderer;
 
+  const safeSession = {
+    get(k) { try { return sessionStorage.getItem(k) || ''; } catch { return ''; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
+    remove(k) { try { sessionStorage.removeItem(k); } catch {} }
+  };
+
   const state = {
     mode: 'walkin', // 'walkin' | 'token'
     token: null,
     shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
     watermarkText: 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น',
+    requireIdPhoto: true,
     detectedIp: '',
     clientPublicIp: '',
     deviceSummary: '',
@@ -42,6 +51,97 @@
   const elLiveIpBadge = document.getElementById('live-ip-badge');
   const elHeaderShopName = document.getElementById('header-shop-name');
   const elHeaderShopSub = document.getElementById('header-shop-sub');
+
+  function getDraftStorageKey() {
+    return `rov_form_draft_${state.token || 'walkin'}`;
+  }
+
+  function getUnlockStorageKey(tok) {
+    return `rov_unlock_tok_${tok || state.token || ''}`;
+  }
+
+  const DRAFT_FIELD_IDS = [
+    'walkin-account-code', 'walkin-schedule', 'walkin-total-price',
+    'walkin-down-payment-percent', 'walkin-installment-count', 'walkin-installment-amount',
+    'buyer-fullname', 'buyer-nickname', 'buyer-dob', 'buyer-age',
+    'buyer-phone', 'buyer-contact-channel',
+    'id-doc-type', 'id-doc-fullname',
+    'emergency-name', 'emergency-relation', 'emergency-phone', 'emergency-aware',
+    'edu-school', 'edu-grade', 'signer-printed-name'
+  ];
+
+  function saveFormDraft() {
+    const draft = {};
+    let hasAny = false;
+    for (const id of DRAFT_FIELD_IDS) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const val = String(el.value || '');
+      if (val && id !== 'id-doc-type') hasAny = true;
+      draft[id] = val;
+    }
+    if (hasAny) {
+      safeSession.set(getDraftStorageKey(), JSON.stringify(draft));
+    }
+  }
+
+  function restoreFormDraft() {
+    const raw = safeSession.get(getDraftStorageKey());
+    if (!raw) return;
+    try {
+      const draft = JSON.parse(raw);
+      let restoredCount = 0;
+      for (const id of DRAFT_FIELD_IDS) {
+        if (draft[id] !== undefined && draft[id] !== '') {
+          const el = document.getElementById(id);
+          if (el && (!el.value || id === 'walkin-down-payment-percent' || id === 'walkin-installment-count')) {
+            el.value = draft[id];
+            if (id !== 'id-doc-type' && id !== 'walkin-down-payment-percent' && id !== 'walkin-installment-count') {
+              restoredCount++;
+            }
+          }
+        }
+      }
+      if (restoredCount > 0) {
+        const pill = document.getElementById('draft-restored-pill');
+        if (pill) pill.classList.remove('hidden');
+        const ageInput = document.getElementById('buyer-age');
+        if (ageInput) ageInput.dispatchEvent(new Event('input'));
+        const wTotal = document.getElementById('walkin-total-price');
+        if (wTotal) wTotal.dispatchEvent(new Event('input'));
+      }
+    } catch {}
+  }
+
+  function clearFormDraft() {
+    safeSession.remove(getDraftStorageKey());
+    const pill = document.getElementById('draft-restored-pill');
+    if (pill) pill.classList.add('hidden');
+  }
+
+  function updateRequireIdBadge() {
+    const badge = document.getElementById('id-photo-req-badge');
+    if (badge) badge.classList.toggle('hidden', !state.requireIdPhoto);
+  }
+
+  function setupInAppBrowserBanner() {
+    const inApp = detectInAppBrowser ? detectInAppBrowser() : '';
+    const banner = document.getElementById('inapp-browser-banner');
+    if (!inApp || !banner) return;
+    if (safeSession.get('rov_dismiss_inapp') === '1') return;
+
+    const nameEl = document.getElementById('inapp-browser-name');
+    if (nameEl) nameEl.textContent = inApp;
+    banner.classList.remove('hidden');
+
+    document.getElementById('btn-open-external-browser').addEventListener('click', () => {
+      openExternalBrowser(window.location.href);
+    });
+    document.getElementById('btn-dismiss-inapp-banner').addEventListener('click', () => {
+      banner.classList.add('hidden');
+      safeSession.set('rov_dismiss_inapp', '1');
+    });
+  }
 
   function todayIsoDate() {
     const now = new Date();
@@ -85,7 +185,7 @@
     which.classList.remove('hidden');
   }
 
-  // --- Age & Name Auto-Fill ---
+  // --- Age, Phone, Name Auto-Fill & Draft Auto-Save ---
   function setupFormHelpers() {
     const today = todayIsoDate();
     const verifInput = document.getElementById('verification-date');
@@ -106,9 +206,17 @@
       }
     }
 
-    dobInput.addEventListener('change', () => {
+    function syncAgeFromDob() {
       if (!dobInput.value) return;
-      const dob = new Date(dobInput.value + 'T00:00:00');
+      const parts = dobInput.value.split('-');
+      if (parts.length !== 3) return;
+      let y = parseInt(parts[0], 10);
+      const mo = parseInt(parts[1], 10) - 1;
+      const da = parseInt(parts[2], 10);
+      if (!Number.isFinite(y)) return;
+      // Gracefully convert Buddhist Era (พ.ศ.) if user typed e.g. 2548
+      if (y > 2400) y -= 543;
+      const dob = new Date(y, mo, da);
       const now = new Date();
       if (!isNaN(dob.getTime())) {
         let age = now.getFullYear() - dob.getFullYear();
@@ -121,8 +229,10 @@
           checkMinorWarning();
         }
       }
-    });
+    }
 
+    dobInput.addEventListener('change', syncAgeFromDob);
+    dobInput.addEventListener('input', syncAgeFromDob);
     ageInput.addEventListener('input', checkMinorWarning);
 
     const buyerNameInput = document.getElementById('buyer-fullname');
@@ -146,6 +256,7 @@
         return;
       }
       document.getElementById('id-doc-fullname').value = val;
+      saveFormDraft();
     });
 
     // Walk-in installment auto calculator (down payment entered as %)
@@ -174,6 +285,28 @@
     wTotal.addEventListener('input', recalcWalkin);
     wDownPct.addEventListener('input', recalcWalkin);
     wCount.addEventListener('input', recalcWalkin);
+
+    // Debounced auto-save draft to sessionStorage
+    const form = document.getElementById('contract-form');
+    let draftTimer = null;
+    const scheduleSave = () => {
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveFormDraft, 280);
+    };
+    form.addEventListener('input', scheduleSave);
+    form.addEventListener('change', scheduleSave);
+
+    const clearDraftBtn = document.getElementById('btn-clear-draft');
+    if (clearDraftBtn) {
+      clearDraftBtn.addEventListener('click', () => {
+        clearFormDraft();
+        form.reset();
+        verifInput.value = today;
+        signedDateDisplay.value = fmtThaiDate(today);
+        recalcWalkin();
+        showToast('ล้างข้อมูลที่จำไว้เรียบร้อยแล้ว');
+      });
+    }
   }
 
   // --- ID Card Redaction & Auto-Watermark Studio ---
@@ -362,10 +495,18 @@
       dropzone.classList.remove('hidden');
     });
 
+    function encodeAdaptiveJpeg(sourceCanvas, maxBase64Chars = 950000) {
+      for (const q of [0.80, 0.68, 0.56, 0.45]) {
+        const out = sourceCanvas.toDataURL('image/jpeg', q);
+        if (out.length <= maxBase64Chars) return out;
+      }
+      return sourceCanvas.toDataURL('image/jpeg', 0.42);
+    }
+
     state.exportIdCardDataUrl = function () {
       if (!state.hasIdImage || !state.idBaseImage) return '';
       renderIdCanvas();
-      return canvas.toDataURL('image/jpeg', 0.85);
+      return encodeAdaptiveJpeg(canvas);
     };
 
     state.exportIdCardRawDataUrl = function () {
@@ -375,7 +516,7 @@
       off.height = canvas.height;
       const offCtx = off.getContext('2d');
       drawIdToContext(offCtx, off.width, off.height, false);
-      return off.toDataURL('image/jpeg', 0.85);
+      return encodeAdaptiveJpeg(off);
     };
   }
 
@@ -501,10 +642,76 @@
     };
   }
 
-  // --- Signed View Rendering & Export ---
+  // --- Signed View Rendering (Locked & Unlocked) & Export ---
+  function renderLockedSignedView(maskedContract) {
+    state.currentContract = maskedContract;
+    showOnlySection(elSignedView);
+
+    const lockedPanel = document.getElementById('signed-locked-panel');
+    const unlockedPanel = document.getElementById('signed-unlocked-panel');
+    lockedPanel.classList.remove('hidden');
+    unlockedPanel.classList.add('hidden');
+
+    const summaryBox = document.getElementById('signed-locked-summary');
+    summaryBox.innerHTML = `
+      <div><strong>เลขที่สัญญา:</strong> <code>${esc(maskedContract.contract_no)}</code> (${esc(statusLabel(maskedContract.status))})</div>
+      <div><strong>รายการไอดี:</strong> ${esc(maskedContract.account_code || maskedContract.game_name || '-')} — ยอดรวม ฿${fmtMoney(maskedContract.total_price)}</div>
+      <div><strong>ผู้ซื้อ:</strong> ${esc(maskedContract.buyer_masked || '-')} • <strong>IP:</strong> <code>${esc(maskedContract.signed_ip_masked || '-')}</code></div>
+      <div><strong>เวลาลงนาม:</strong> ${esc(fmtThaiDateTime(maskedContract.signed_at))}</div>
+    `;
+
+    const unlockForm = document.getElementById('unlock-contract-form');
+    const last4Input = document.getElementById('unlock-phone-last4');
+    const errBox = document.getElementById('unlock-error-box');
+    const unlockBtn = document.getElementById('btn-unlock-contract');
+
+    unlockForm.onsubmit = async (e) => {
+      e.preventDefault();
+      errBox.classList.add('hidden');
+      const digits = String(last4Input.value || '').replace(/\D+/g, '');
+      if (digits.length !== 4) {
+        errBox.textContent = 'กรุณากรอกตัวเลข 4 หลักสุดท้ายของเบอร์โทรศัพท์ผู้ซื้อ';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const orig = unlockBtn.textContent;
+      unlockBtn.disabled = true;
+      unlockBtn.textContent = 'กำลังตรวจสอบ...';
+      try {
+        const res = await fetch(`/api/public/contracts/${encodeURIComponent(maskedContract.token)}/unlock`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone_last4: digits })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'ไม่สามารถปลดล็อกใบสัญญาได้');
+        }
+        if (data.unlock_token) {
+          safeSession.set(getUnlockStorageKey(maskedContract.token), data.unlock_token);
+        }
+        last4Input.value = '';
+        renderSignedCertificate(data.contract);
+        showToast('ยืนยันตัวตนสำเร็จ เปิดแสดงใบสัญญาฉบับเต็มแล้ว');
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        unlockBtn.disabled = false;
+        unlockBtn.textContent = orig;
+      }
+    };
+  }
+
   function renderSignedCertificate(contract) {
     state.currentContract = contract;
     showOnlySection(elSignedView);
+
+    const lockedPanel = document.getElementById('signed-locked-panel');
+    const unlockedPanel = document.getElementById('signed-unlocked-panel');
+    if (lockedPanel) lockedPanel.classList.add('hidden');
+    if (unlockedPanel) unlockedPanel.classList.remove('hidden');
 
     const togglePhoto = document.getElementById('toggle-include-id-photo');
     const container = document.getElementById('signed-document-container');
@@ -530,7 +737,7 @@
       btnPng.textContent = 'กำลังสร้างไฟล์ PNG...';
       try {
         await exportContractPng(contract, state.shopName, togglePhoto.checked);
-        showToast('ดาวน์โหลดรูปใบสัญญา (PNG) สำเร็จ');
+        showToast('เตรียมไฟล์รูปใบสัญญา (PNG) เรียบร้อย');
       } catch (err) {
         showToast('เกิดข้อผิดพลาดในการสร้างรูปภาพ: ' + err.message);
       } finally {
@@ -545,7 +752,7 @@
       btnPdf.textContent = 'กำลังสร้างไฟล์ PDF...';
       try {
         await exportContractPdf(contract, state.shopName, togglePhoto.checked);
-        showToast('ดาวน์โหลดใบสัญญา (PDF) สำเร็จ');
+        showToast('เตรียมไฟล์ใบสัญญา (PDF) เรียบร้อย');
       } catch (err) {
         showToast('เกิดข้อผิดพลาดในการสร้าง PDF: ' + err.message);
       } finally {
@@ -580,6 +787,23 @@
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       errBox.classList.add('hidden');
+
+      const buyerPhoneDigits = document.getElementById('buyer-phone').value.replace(/\D+/g, '');
+      const emergPhoneDigits = document.getElementById('emergency-phone').value.replace(/\D+/g, '');
+
+      if (!/^0\d{8,9}$/.test(buyerPhoneDigits)) {
+        return showError('กรุณากรอกเบอร์โทรศัพท์ผู้ซื้อให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
+      }
+      if (!/^0\d{8,9}$/.test(emergPhoneDigits)) {
+        return showError('กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
+      }
+      if (buyerPhoneDigits === emergPhoneDigits) {
+        return showError('เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่เป็นเบอร์เดียวกับผู้ซื้อ');
+      }
+
+      if (state.requireIdPhoto && !state.hasIdImage) {
+        return showError('กรุณาอัปโหลดรูปบัตรประชาชน (และขีดปิดข้อมูลที่ไม่จำเป็น) ในส่วนที่ 2 ก่อนลงนาม');
+      }
 
       if (!state.hasValidSignature()) {
         return showError('กรุณาลงลายมือชื่อผู้ซื้อในช่องเซ็นชื่อก่อนกดยืนยัน');
@@ -637,6 +861,11 @@
         payload.installment_amount = document.getElementById('walkin-installment-amount').value;
       }
 
+      const serializedBody = JSON.stringify(payload);
+      if (serializedBody.length > 4200000) {
+        return showError('ขนาดรูปภาพรวมใหญ่เกินไป กรุณาเลือกไฟล์รูปขนาดเล็กลงแล้วลองใหม่อีกครั้ง');
+      }
+
       const endpoint = state.mode === 'token'
         ? `/api/public/contracts/${encodeURIComponent(state.token)}/sign`
         : '/api/public/contracts/walkin';
@@ -649,14 +878,19 @@
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: serializedBody
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || 'เกิดข้อผิดพลาดในการบันทึกสัญญา');
         }
 
+        clearFormDraft();
+
         if (data.contract && data.contract.token) {
+          if (data.unlock_token) {
+            safeSession.set(getUnlockStorageKey(data.contract.token), data.unlock_token);
+          }
           try {
             window.history.replaceState(null, '', `/c/${data.contract.token}`);
           } catch {}
@@ -763,6 +997,7 @@
   // --- Bootstrap ---
   async function init() {
     showOnlySection(elLoading);
+    setupInAppBrowserBanner();
     setupFormHelpers();
     setupIdCardStudio();
     setupSignaturePad();
@@ -779,8 +1014,13 @@
 
       await publicIpPromise;
       const qs = state.clientPublicIp ? `?public_ip=${encodeURIComponent(state.clientPublicIp)}` : '';
+      const storedUnlock = safeSession.get(getUnlockStorageKey(state.token));
+      const fetchHeaders = storedUnlock ? { 'x-contract-unlock': storedUnlock } : {};
+
       try {
-        const res = await fetch(`/api/public/contracts/${encodeURIComponent(state.token)}${qs}`);
+        const res = await fetch(`/api/public/contracts/${encodeURIComponent(state.token)}${qs}`, {
+          headers: fetchHeaders
+        });
         const data = await res.json();
         if (!res.ok) {
           document.getElementById('error-title').textContent = 'ไม่พบใบสัญญานี้';
@@ -791,16 +1031,23 @@
 
         state.shopName = data.shop.shop_name;
         state.watermarkText = data.shop.watermark_text;
+        state.requireIdPhoto = data.shop.require_id_photo !== false;
         state.detectedIp = data.client.detected_ip;
         state.deviceSummary = data.client.device_summary;
         elHeaderShopName.textContent = state.shopName;
         elHeaderShopSub.textContent = data.shop.shop_contact || 'เอกสารยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์';
         updateIpBadge();
+        updateRequireIdBadge();
 
         if (data.contract.status !== 'pending') {
-          renderSignedCertificate(data.contract);
+          if (data.locked) {
+            renderLockedSignedView(data.contract);
+          } else {
+            renderSignedCertificate(data.contract);
+          }
         } else {
           populateLockedDeal(data.contract);
+          restoreFormDraft();
           showOnlySection(elFormView);
           requestAnimationFrame(() => state.initSigSize());
         }
@@ -817,11 +1064,13 @@
       const cfg = await res.json();
       state.shopName = cfg.shop_name || state.shopName;
       state.watermarkText = cfg.watermark_text || state.watermarkText;
+      state.requireIdPhoto = cfg.require_id_photo !== false;
       state.detectedIp = cfg.detected_ip || '';
       state.deviceSummary = cfg.device_summary || '';
       elHeaderShopName.textContent = state.shopName;
       elHeaderShopSub.textContent = cfg.shop_contact || 'เอกสารยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์';
       updateIpBadge();
+      updateRequireIdBadge();
 
       if (!cfg.allow_walkin) {
         document.getElementById('error-title').textContent = 'กรุณาเข้าใช้งานผ่านลิงก์สัญญาจากแอดมินร้านค้า';
@@ -832,6 +1081,7 @@
       }
 
       document.getElementById('walkin-deal-section').classList.remove('hidden');
+      restoreFormDraft();
       showOnlySection(elFormView);
       requestAnimationFrame(() => state.initSigSize());
     } catch {
