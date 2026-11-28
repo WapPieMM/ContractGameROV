@@ -499,6 +499,10 @@
         shareBox.classList.remove('hidden');
         shareBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
         showToast('ออกลิงก์ใบสัญญาใหม่สำเร็จ!');
+        if (window.BunnyFX) {
+          window.BunnyFX.celebrate();
+          window.BunnyFX.say('ได้ลิงก์ใหม่แล้ว~ คัดลอกส่งให้ลูกค้าได้เลยค่ะ 🐰', 5000);
+        }
       } catch (err) {
         showToast(err.message);
       } finally {

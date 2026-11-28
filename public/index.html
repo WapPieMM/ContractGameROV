@@ -12,10 +12,15 @@
     <div class="topbar-inner">
       <a href="/" class="brand-mark" id="nav-home-link">
         <span class="brand-seal" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <path d="m9 15 2 2 4-4"></path>
+          <svg viewBox="0 0 40 40" fill="none">
+            <g class="bunny-ear-l"><ellipse cx="14" cy="10" rx="4.5" ry="10" fill="#fff"/><ellipse cx="14" cy="11" rx="2.2" ry="7" fill="#ffc2dc"/></g>
+            <g class="bunny-ear-r"><ellipse cx="26" cy="10" rx="4.5" ry="10" fill="#fff"/><ellipse cx="26" cy="11" rx="2.2" ry="7" fill="#ffc2dc"/></g>
+            <ellipse cx="20" cy="26" rx="13" ry="11" fill="#fff"/>
+            <circle cx="15.5" cy="25" r="1.8" fill="#3a1a2c"/>
+            <circle cx="24.5" cy="25" r="1.8" fill="#3a1a2c"/>
+            <ellipse cx="12" cy="29" rx="2.4" ry="1.4" fill="#ff8fc0" opacity="0.7"/>
+            <ellipse cx="28" cy="29" rx="2.4" ry="1.4" fill="#ff8fc0" opacity="0.7"/>
+            <path d="M18.6 28.4 Q20 29.8 21.4 28.4 Q20 27.6 18.6 28.4Z" fill="#ff5fa2"/>
           </svg>
         </span>
         <span>
@@ -353,6 +358,7 @@
                 <div style="display:flex;align-items:center;gap:0.55rem;">
                   <span>สีหมึกปากกา:</span>
                   <button type="button" class="ink-swatch active" id="ink-navy" data-color="#134490" style="background:#134490;" title="หมึกสีน้ำเงิน"></button>
+                  <button type="button" class="ink-swatch" id="ink-pink" data-color="#d63384" style="background:#d63384;" title="หมึกสีชมพู"></button>
                   <button type="button" class="ink-swatch" id="ink-black" data-color="#0f172a" style="background:#0f172a;" title="หมึกสีดำ"></button>
                 </div>
                 <div style="display:flex;gap:0.45rem;">
@@ -405,6 +411,18 @@
 
     <!-- SIGNED CERTIFICATE VIEW -->
     <section id="signed-view" class="hidden">
+      <div class="signed-hero">
+        <div class="seal-3d" aria-hidden="true">
+          <div class="seal-3d-inner">
+            <div class="seal-3d-face">🐰</div>
+            <div class="seal-3d-face back">✓</div>
+          </div>
+        </div>
+        <div>
+          <h2 style="margin:0;font-family:var(--font-display);color:var(--pink-700);">เซ็นสัญญาเรียบร้อยแล้ว~ 💕</h2>
+          <div style="font-size:0.88rem;color:var(--ink-secondary);">ระบบบันทึกลายมือชื่อ เวลา และเลข IP ไว้เป็นหลักฐานเรียบร้อย</div>
+        </div>
+      </div>
       <div class="callout callout-emerald" style="margin-top:0;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;">
         <div>
           <strong>บันทึกใบสัญญาและลายมือชื่ออิเล็กทรอนิกส์เรียบร้อยแล้ว</strong>
@@ -454,6 +472,7 @@
   <script src="/vendor/html2canvas.min.js"></script>
   <script src="/vendor/jspdf.umd.min.js"></script>
   <script src="/contract-renderer.js"></script>
+  <script src="/bunny.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

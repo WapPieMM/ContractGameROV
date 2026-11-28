@@ -279,10 +279,10 @@
 
         const stepY = Math.max(115, Math.round(h * 0.30));
         for (let y = -h; y <= h; y += stepY) {
-          // Faint translucent watermark so underlying ID details remain readable
+          // Faint translucent rose-pink watermark so underlying ID details remain readable
           targetCtx.lineWidth = 1.5;
-          targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-          targetCtx.fillStyle = 'rgba(185, 28, 28, 0.16)';
+          targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+          targetCtx.fillStyle = 'rgba(214, 51, 132, 0.18)';
 
           targetCtx.strokeText(line1, 0, y);
           targetCtx.fillText(line1, 0, y);
@@ -664,6 +664,10 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
         renderSignedCertificate(data.contract);
         showToast('ลงนามในสัญญาซื้อขายไอดีเกมสำเร็จ!');
+        if (window.BunnyFX) {
+          window.BunnyFX.celebrate();
+          window.BunnyFX.say('เย้! บันทึกสัญญาและลายเซ็นเรียบร้อยแล้วค่ะ 💖', 5500);
+        }
       } catch (err) {
         showError(err.message);
       } finally {
