@@ -482,10 +482,10 @@
 
         const stepY = Math.max(115, Math.round(h * 0.30));
         for (let y = -h; y <= h; y += stepY) {
-          // Faint translucent rose-pink watermark so underlying ID details remain readable
+          // Faint translucent dusty-rose watermark so underlying ID details remain readable
           targetCtx.lineWidth = 1.5;
-          targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-          targetCtx.fillStyle = 'rgba(214, 51, 132, 0.18)';
+          targetCtx.strokeStyle = 'rgba(255, 250, 244, 0.28)';
+          targetCtx.fillStyle = 'rgba(158, 95, 120, 0.20)';
 
           targetCtx.strokeText(line1, 0, y);
           targetCtx.fillText(line1, 0, y);

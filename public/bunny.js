@@ -17,7 +17,7 @@
     try { return window.matchMedia('(pointer: fine)').matches; } catch { return false; }
   })();
 
-  const PALETTE = ['#ff8fc0', '#ff5fa2', '#ffc2dc', '#f472b6', '#fda4af', '#ffffff', '#fbcfe8'];
+  const PALETTE = ['#d9a2b4', '#c989a0', '#edabc2', '#e7b4c8', '#dca4ba', '#f2dce3', '#fffaf4'];
   const rand = (a, b) => a + Math.random() * (b - a);
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
@@ -75,15 +75,22 @@
     ctx.restore();
   }
 
-  function drawPaw(ctx, x, y, s, color) {
+  function drawFlower(ctx, x, y, s, color) {
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = color;
-    const u = s / 10;
-    ctx.beginPath(); ctx.ellipse(0, 2 * u, 3.2 * u, 2.6 * u, 0, 0, Math.PI * 2); ctx.fill();
-    [[-3.4, -1.6], [-1.2, -3.6], [1.2, -3.6], [3.4, -1.6]].forEach(([dx, dy]) => {
-      ctx.beginPath(); ctx.ellipse(dx * u, dy * u, 1.2 * u, 1.5 * u, 0, 0, Math.PI * 2); ctx.fill();
-    });
+    const r = s * 0.28;
+    const dist = s * 0.28;
+    for (let i = 0; i < 5; i++) {
+      const a = (Math.PI * 2 * i) / 5 - Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#fffaf4';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -94,7 +101,7 @@
     ctx.rotate(p.rot || 0);
     if (p.kind === 'heart') drawHeart(ctx, 0, 0, p.size, p.color);
     else if (p.kind === 'sparkle') drawSparkle(ctx, 0, 0, p.size, p.color);
-    else if (p.kind === 'paw') drawPaw(ctx, 0, 0, p.size, p.color);
+    else if (p.kind === 'flower') drawFlower(ctx, 0, 0, p.size, p.color);
     else if (p.kind === 'confetti') {
       ctx.fillStyle = p.color;
       ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
@@ -108,19 +115,19 @@
     if (reduceMotion) return;
     const c = makeCanvas('bunny-bg-canvas');
     let ctx = fitCanvas(c);
-    const count = window.innerWidth < 680 ? 12 : 22;
+    const count = window.innerWidth < 680 ? 11 : 20;
     const parts = [];
     const spawn = (initial) => ({
-      kind: pick(['heart', 'heart', 'sparkle', 'paw']),
+      kind: pick(['flower', 'flower', 'heart', 'sparkle']),
       x: rand(0, window.innerWidth),
       y: initial ? rand(0, window.innerHeight) : window.innerHeight + 20,
-      size: rand(8, 18),
-      vy: rand(0.15, 0.45),
-      sway: rand(0.4, 1.2),
+      size: rand(9, 17),
+      vy: rand(0.14, 0.38),
+      sway: rand(0.35, 1.05),
       phase: rand(0, Math.PI * 2),
       rot: rand(-0.4, 0.4),
-      alpha: rand(0.18, 0.42),
-      color: pick(PALETTE.slice(0, 5))
+      alpha: rand(0.18, 0.38),
+      color: pick(PALETTE.slice(0, 6))
     });
     for (let i = 0; i < count; i++) parts.push(spawn(true));
 
@@ -191,7 +198,7 @@
       const a = (Math.PI * 2 * i) / total + rand(-0.3, 0.3);
       const sp = rand(1.6, 3.6);
       list.push({
-        kind: Math.random() < 0.7 ? 'heart' : 'sparkle',
+        kind: pick(['flower', 'heart', 'sparkle']),
         x, y,
         vx: Math.cos(a) * sp,
         vy: Math.sin(a) * sp - 1.2,
@@ -215,7 +222,7 @@
         const a = (-Math.PI / 2) + dir * -rand(0.15, 0.85);
         const sp = rand(7, 14);
         list.push({
-          kind: pick(['heart', 'heart', 'confetti', 'confetti', 'sparkle']),
+          kind: pick(['flower', 'heart', 'confetti', 'confetti', 'sparkle']),
           x: sx, y: sy,
           vx: Math.cos(a) * sp,
           vy: Math.sin(a) * sp,
@@ -235,11 +242,11 @@
 
   /* ---------- 3D tilt ---------- */
   const TILT_TARGETS = [
-    ['.deal-summary-card', 6],
-    ['.stat-box', 6],
-    ['.export-action-bar', 3],
-    ['#admin-login-view', 5],
-    ['#signed-document-container .contract-doc-sheet', 2.5]
+    ['.deal-summary-card', 5],
+    ['.stat-box', 5],
+    ['.export-action-bar', 2.5],
+    ['#admin-login-view', 4],
+    ['#signed-document-container .contract-doc-sheet', 2]
   ];
 
   function bindTilt(el, max) {
@@ -291,54 +298,59 @@
   /* ---------- mascot ---------- */
   const TIPS = {
     form: [
-      'สวัสดีค่า~ กรอกข้อมูลให้ครบทุกช่องนะ 🐰',
-      'อย่าลืมปิดบังเลขหลังบัตรประชาชนน้า 💕',
-      'เซ็นชื่อในกรอบสีชมพูด้านล่างได้เลย ✍️',
+      'สวัสดีค่า~ กรอกข้อมูลให้ครบทุกช่องนะ 🐰🎀',
+      'อย่าลืมปิดบังเลขหลังบัตรประชาชนน้า ♡',
+      'ชื่อบัญชีโอนเงินต้องตรงกับบัตรประชาชนนะคะ ✿',
       'ถ้ายังไม่บรรลุนิติภาวะ ให้ผู้ปกครองรับทราบด้วยนะ',
-      'ระบบจะบันทึกเลข IP เพื่อความปลอดภัยของทั้งสองฝ่ายค่ะ'
+      'ระบบบันทึกเลข IP เพื่อความปลอดภัยของทั้งสองฝ่ายค่ะ'
     ],
     signed: [
-      'เย้! เซ็นสัญญาเรียบร้อยแล้ว 🎉',
+      'เย้! เซ็นสัญญาเรียบร้อยแล้ว ୨୧',
       'ดาวน์โหลด PNG หรือ PDF เก็บไว้เป็นหลักฐานได้เลย',
-      'ขอบคุณที่ไว้ใจร้านเรานะคะ 💖'
+      'ขอบคุณที่ไว้ใจร้านเรานะคะ ♡'
     ],
     admin: [
-      'สวัสดีแอดมิน~ วันนี้มีสัญญาใหม่ไหมน้า 🐰',
-      'กด "ออกลิงก์ใหม่" แล้วส่งให้ลูกค้าได้เลย',
-      'อย่าลืมเปลี่ยนรหัสผ่านเริ่มต้นนะคะ 🔐'
+      'สวัสดีแอดมิน~ วันนี้มีสัญญาใหม่ไหมน้า 🐰🎀',
+      'กด "ออกลิงก์ใหม่" แล้วส่งให้ลูกค้าได้เลย ♡',
+      'เช็กสถานะและหลักฐานได้ครบในที่เดียวค่ะ ✿'
     ]
   };
 
   const MASCOT_SVG = `
   <svg viewBox="0 0 120 136" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <g class="m-ear-l">
-      <ellipse cx="40" cy="34" rx="13" ry="32" fill="#fff" stroke="#f9a8d4" stroke-width="2.5"/>
-      <ellipse cx="40" cy="36" rx="6.5" ry="23" fill="#ffc2dc"/>
+      <ellipse cx="40" cy="34" rx="13" ry="32" fill="#fffaf3" stroke="#dcc3cd" stroke-width="2.2"/>
+      <ellipse cx="40" cy="36" rx="6.5" ry="23" fill="#ebd0da"/>
+      <g transform="translate(30, 56) rotate(-14)">
+        <ellipse cx="-7" cy="0" rx="7.5" ry="5" fill="#d9a2b4" stroke="#b97b91" stroke-width="1.3"/>
+        <ellipse cx="7" cy="0" rx="7.5" ry="5" fill="#d9a2b4" stroke="#b97b91" stroke-width="1.3"/>
+        <circle cx="0" cy="0" r="3.2" fill="#c989a0" stroke="#b97b91" stroke-width="1.2"/>
+      </g>
     </g>
     <g class="m-ear-r">
-      <ellipse cx="80" cy="34" rx="13" ry="32" fill="#fff" stroke="#f9a8d4" stroke-width="2.5"/>
-      <ellipse cx="80" cy="36" rx="6.5" ry="23" fill="#ffc2dc"/>
+      <ellipse cx="80" cy="34" rx="13" ry="32" fill="#fffaf3" stroke="#dcc3cd" stroke-width="2.2"/>
+      <ellipse cx="80" cy="36" rx="6.5" ry="23" fill="#ebd0da"/>
     </g>
-    <ellipse cx="60" cy="120" rx="30" ry="14" fill="#fff" stroke="#f9a8d4" stroke-width="2.5"/>
-    <ellipse cx="60" cy="86" rx="40" ry="34" fill="#fff" stroke="#f9a8d4" stroke-width="2.5"/>
-    <ellipse cx="34" cy="96" rx="8" ry="5" fill="#ff8fc0" opacity="0.55"/>
-    <ellipse cx="86" cy="96" rx="8" ry="5" fill="#ff8fc0" opacity="0.55"/>
+    <ellipse cx="60" cy="120" rx="30" ry="14" fill="#fffaf3" stroke="#dcc3cd" stroke-width="2.2"/>
+    <ellipse cx="60" cy="86" rx="40" ry="34" fill="#fffaf3" stroke="#dcc3cd" stroke-width="2.2"/>
+    <ellipse cx="34" cy="96" rx="8" ry="5" fill="#e4b3c4" opacity="0.55"/>
+    <ellipse cx="86" cy="96" rx="8" ry="5" fill="#e4b3c4" opacity="0.55"/>
     <g>
-      <ellipse cx="44" cy="84" rx="6.5" ry="7.5" fill="#3a1a2c"/>
-      <ellipse cx="76" cy="84" rx="6.5" ry="7.5" fill="#3a1a2c"/>
+      <ellipse cx="44" cy="84" rx="6.2" ry="7.2" fill="#59434b"/>
+      <ellipse cx="76" cy="84" rx="6.2" ry="7.2" fill="#59434b"/>
       <g class="m-eye">
-        <circle cx="46" cy="81" r="2.4" fill="#fff"/>
-        <circle cx="78" cy="81" r="2.4" fill="#fff"/>
+        <circle cx="46" cy="81" r="2.3" fill="#fffdfb"/>
+        <circle cx="78" cy="81" r="2.3" fill="#fffdfb"/>
       </g>
       <g class="m-lids">
-        <rect x="36" y="76" width="16" height="16" rx="7" fill="#fff"/>
-        <rect x="68" y="76" width="16" height="16" rx="7" fill="#fff"/>
+        <rect x="36" y="76" width="16" height="16" rx="7" fill="#fffaf3"/>
+        <rect x="68" y="76" width="16" height="16" rx="7" fill="#fffaf3"/>
       </g>
     </g>
-    <path d="M56 94 Q60 98 64 94 Q60 92 56 94 Z" fill="#ff5fa2"/>
-    <path d="M60 97 Q57 103 52 101 M60 97 Q63 103 68 101" stroke="#3a1a2c" stroke-width="2" fill="none" stroke-linecap="round"/>
-    <ellipse cx="44" cy="118" rx="9" ry="6" fill="#fff" stroke="#f9a8d4" stroke-width="2"/>
-    <ellipse cx="76" cy="118" rx="9" ry="6" fill="#fff" stroke="#f9a8d4" stroke-width="2"/>
+    <path d="M56 94 Q60 98 64 94 Q60 92 56 94 Z" fill="#c989a0"/>
+    <path d="M60 97 Q57 103 52 101 M60 97 Q63 103 68 101" stroke="#59434b" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+    <ellipse cx="44" cy="118" rx="9" ry="6" fill="#fffaf3" stroke="#dcc3cd" stroke-width="1.9"/>
+    <ellipse cx="76" cy="118" rx="9" ry="6" fill="#fffaf3" stroke="#dcc3cd" stroke-width="1.9"/>
   </svg>`;
 
   const mascot = { el: null, body: null, bubble: null, eyes: null, timer: null, page: 'form' };
