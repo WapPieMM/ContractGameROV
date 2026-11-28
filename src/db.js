@@ -237,14 +237,45 @@ async function ensureSupabaseSeeded() {
   supabaseSeeded = true;
 }
 
-async function saveSupabaseContractSidecar(contractId, { id_card_raw_image, consent_blacklist }) {
-  if (!useSupabase || !contractId) return;
+const EXTRA_FIELDS = [
+  'contact_facebook',
+  'contact_line',
+  'contact_instagram',
+  'contact_x',
+  'bank_name',
+  'bank_account_no',
+  'bank_account_name'
+];
+
+const OPTIONAL_DB_COLUMN_REGEX = /id_card_raw_image|consent_blacklist|contact_facebook|contact_line|contact_instagram|contact_x|bank_name|bank_account_no|bank_account_name/i;
+
+function stripOptionalDbColumns(payload) {
+  const out = { ...payload };
+  delete out.id_card_raw_image;
+  delete out.consent_blacklist;
+  for (const k of EXTRA_FIELDS) delete out[k];
+  return out;
+}
+
+async function saveSupabaseContractSidecar(contractId, payload) {
+  if (!useSupabase || !contractId || !payload) return;
   const rows = [];
-  if (id_card_raw_image) {
-    rows.push({ key: `internal:raw-id:${contractId}`, value: String(id_card_raw_image) });
+  if (payload.id_card_raw_image) {
+    rows.push({ key: `internal:raw-id:${contractId}`, value: String(payload.id_card_raw_image) });
   }
-  if (consent_blacklist) {
+  if (payload.consent_blacklist) {
     rows.push({ key: `internal:blacklist:${contractId}`, value: '1' });
+  }
+  const extraObj = {};
+  let hasExtra = false;
+  for (const k of EXTRA_FIELDS) {
+    if (payload[k]) {
+      extraObj[k] = String(payload[k]);
+      hasExtra = true;
+    }
+  }
+  if (hasExtra) {
+    rows.push({ key: `internal:extra:${contractId}`, value: JSON.stringify(extraObj) });
   }
   if (rows.length > 0) {
     const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
@@ -256,9 +287,10 @@ async function hydrateSupabaseContractSidecar(row) {
   if (!useSupabase || !row || !row.id) return row;
   const needRaw = !row.id_card_raw_image;
   const needBlacklist = !row.consent_blacklist;
-  if (!needRaw && !needBlacklist) return row;
+  const needExtra = EXTRA_FIELDS.some((k) => row[k] === undefined);
+  if (!needRaw && !needBlacklist && !needExtra) return row;
 
-  const keys = [];
+  const keys = [`internal:extra:${row.id}`];
   if (needRaw) keys.push(`internal:raw-id:${row.id}`);
   if (needBlacklist) keys.push(`internal:blacklist:${row.id}`);
 
@@ -276,6 +308,14 @@ async function hydrateSupabaseContractSidecar(row) {
     if (item.key === `internal:blacklist:${row.id}` && item.value === '1') {
       out.consent_blacklist = true;
     }
+    if (item.key === `internal:extra:${row.id}` && item.value) {
+      try {
+        const parsed = JSON.parse(item.value);
+        for (const k of EXTRA_FIELDS) {
+          if (!out[k] && parsed[k]) out[k] = parsed[k];
+        }
+      } catch {}
+    }
   }
   return out;
 }
@@ -285,7 +325,7 @@ async function deleteSupabaseContractSidecar(contractId) {
   await supabase
     .from('settings')
     .delete()
-    .in('key', [`internal:raw-id:${contractId}`, `internal:blacklist:${contractId}`]);
+    .in('key', [`internal:raw-id:${contractId}`, `internal:blacklist:${contractId}`, `internal:extra:${contractId}`]);
 }
 
 async function getSettings() {
@@ -378,7 +418,7 @@ async function getContractByToken(token, { hydrateMedia = true } = {}) {
       .eq('token', token)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const norm = normalizeContractRow(data);
+    const norm = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
     return hydrateMedia ? hydrateContractMedia(norm) : norm;
   }
 
@@ -481,12 +521,19 @@ async function createContract(record) {
     buyer_dob: record.buyer_dob || '',
     buyer_phone: record.buyer_phone || '',
     buyer_contact_channel: record.buyer_contact_channel || '',
+    contact_facebook: record.contact_facebook || '',
+    contact_line: record.contact_line || '',
+    contact_instagram: record.contact_instagram || '',
+    contact_x: record.contact_x || '',
 
     id_doc_type: record.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)',
     id_doc_fullname: record.id_doc_fullname || '',
     verification_date: record.verification_date || '',
     id_card_image: storedIdCard,
     id_card_raw_image: storedIdCardOrig,
+    bank_name: record.bank_name || '',
+    bank_account_no: record.bank_account_no || '',
+    bank_account_name: record.bank_account_name || '',
 
     emergency_name: record.emergency_name || '',
     emergency_relation: record.emergency_relation || '',
@@ -522,11 +569,9 @@ async function createContract(record) {
       .insert(payload)
       .select('*')
       .single();
-    if (error && /id_card_raw_image|consent_blacklist/i.test(error.message || '')) {
+    if (error && OPTIONAL_DB_COLUMN_REGEX.test(error.message || '')) {
       usedSidecar = true;
-      const fallbackPayload = { ...payload };
-      delete fallbackPayload.id_card_raw_image;
-      delete fallbackPayload.consent_blacklist;
+      const fallbackPayload = stripOptionalDbColumns(payload);
       const retry = await supabase
         .from('contracts')
         .insert(fallbackPayload)
@@ -538,11 +583,9 @@ async function createContract(record) {
     if (error) throw new Error(error.message);
     const normalized = normalizeContractRow(data);
     if (usedSidecar && normalized) {
-      await saveSupabaseContractSidecar(normalized.id, {
-        id_card_raw_image: payload.id_card_raw_image,
-        consent_blacklist: payload.consent_blacklist
-      });
+      await saveSupabaseContractSidecar(normalized.id, payload);
       if (payload.consent_blacklist) normalized.consent_blacklist = true;
+      for (const k of EXTRA_FIELDS) normalized[k] = payload[k] || '';
     }
     if (normalized) {
       normalized.id_card_image = rawIdCard;
@@ -585,11 +628,18 @@ async function updateContractSign(id, updates) {
     buyer_dob: updates.buyer_dob,
     buyer_phone: updates.buyer_phone,
     buyer_contact_channel: updates.buyer_contact_channel,
+    contact_facebook: updates.contact_facebook || '',
+    contact_line: updates.contact_line || '',
+    contact_instagram: updates.contact_instagram || '',
+    contact_x: updates.contact_x || '',
     id_doc_type: updates.id_doc_type,
     id_doc_fullname: updates.id_doc_fullname,
     verification_date: updates.verification_date,
     id_card_image: storedIdCard,
     id_card_raw_image: storedIdCardOrig,
+    bank_name: updates.bank_name || '',
+    bank_account_no: updates.bank_account_no || '',
+    bank_account_name: updates.bank_account_name || '',
     emergency_name: updates.emergency_name,
     emergency_relation: updates.emergency_relation,
     emergency_phone: updates.emergency_phone,
@@ -619,11 +669,9 @@ async function updateContractSign(id, updates) {
       .eq('id', numId)
       .select('*')
       .single();
-    if (error && /id_card_raw_image|consent_blacklist/i.test(error.message || '')) {
+    if (error && OPTIONAL_DB_COLUMN_REGEX.test(error.message || '')) {
       usedSidecar = true;
-      const fallbackPayload = { ...payload };
-      delete fallbackPayload.id_card_raw_image;
-      delete fallbackPayload.consent_blacklist;
+      const fallbackPayload = stripOptionalDbColumns(payload);
       const retry = await supabase
         .from('contracts')
         .update(fallbackPayload)
@@ -636,11 +684,9 @@ async function updateContractSign(id, updates) {
     if (error) throw new Error(error.message);
     const normalized = normalizeContractRow(data);
     if (usedSidecar && normalized) {
-      await saveSupabaseContractSidecar(normalized.id, {
-        id_card_raw_image: payload.id_card_raw_image,
-        consent_blacklist: payload.consent_blacklist
-      });
+      await saveSupabaseContractSidecar(normalized.id, payload);
       if (payload.consent_blacklist) normalized.consent_blacklist = true;
+      for (const k of EXTRA_FIELDS) normalized[k] = payload[k] || '';
     }
     if (normalized) {
       normalized.id_card_image = rawIdCard;

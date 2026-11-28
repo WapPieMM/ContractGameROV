@@ -306,6 +306,9 @@ function computeDocumentHash(data) {
     buyer_dob: data.buyer_dob,
     buyer_phone: data.buyer_phone,
     id_doc_fullname: data.id_doc_fullname,
+    bank_name: data.bank_name || '',
+    bank_account_no: data.bank_account_no || '',
+    bank_account_name: data.bank_account_name || '',
     emergency_name: data.emergency_name,
     emergency_phone: data.emergency_phone,
     signer_printed_name: data.signer_printed_name,
@@ -327,15 +330,53 @@ function isValidThaiPhone(raw) {
   return /^0\d{8,9}$/.test(digits);
 }
 
+function normalizePersonName(raw) {
+  let s = String(raw || '').trim().toLowerCase();
+  if (!s) return '';
+  const prefixes = [
+    'ว่าที่ร้อยตรีหญิง', 'ว่าที่ร้อยตรี', 'ว่าที่ ร.ต.หญิง', 'ว่าที่ ร.ต.',
+    'เด็กชาย', 'เด็กหญิง', 'นางสาว', 'น.ส.', 'ด.ช.', 'ด.ญ.',
+    'นาย', 'นาง', 'คุณ', 'mr.', 'mrs.', 'ms.', 'miss', 'mr ', 'mrs ', 'ms '
+  ];
+  for (const p of prefixes) {
+    if (s.startsWith(p)) {
+      s = s.slice(p.length).trim();
+      break;
+    }
+  }
+  return s.replace(/[\s.\-_]+/g, '');
+}
+
+function cleanSocialValue(val) {
+  const s = String(val || '').trim();
+  return s === '-' ? '' : s;
+}
+
+function composeContactChannelSummary(body) {
+  const parts = [];
+  const fb = cleanSocialValue(body.contact_facebook);
+  const line = cleanSocialValue(body.contact_line);
+  const ig = cleanSocialValue(body.contact_instagram);
+  const x = cleanSocialValue(body.contact_x);
+  if (fb) parts.push(`FB: ${fb}`);
+  if (line) parts.push(`LINE: ${line}`);
+  if (ig) parts.push(`IG: ${ig}`);
+  if (x) parts.push(`X: ${x}`);
+  if (parts.length > 0) return parts.join(' | ');
+  return String(body.buyer_contact_channel || '').trim();
+}
+
 function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
   const required = [
     ['buyer_fullname', 'ชื่อ-นามสกุลจริงของผู้ซื้อ'],
     ['buyer_nickname', 'ชื่อเล่น'],
     ['buyer_dob', 'วัน/เดือน/ปีเกิด'],
     ['buyer_phone', 'เบอร์โทรศัพท์ผู้ซื้อ'],
-    ['buyer_contact_channel', 'ช่องทางติดต่อหลัก (LINE / Facebook)'],
-    ['id_doc_fullname', 'ชื่อ-นามสกุลบนเอกสารยืนยันตัวตน'],
+    ['id_doc_fullname', 'ชื่อ-นามสกุลบนบัตรประชาชน'],
     ['verification_date', 'วันที่ยืนยันตัวตน'],
+    ['bank_name', 'ธนาคาร / ช่องทางที่ใช้โอนเงิน'],
+    ['bank_account_no', 'เลขที่บัญชี / เบอร์วอลเล็ทที่ใช้โอนเงิน'],
+    ['bank_account_name', 'ชื่อเจ้าของบัญชีที่ใช้โอนเงิน'],
     ['emergency_name', 'ชื่อผู้ติดต่อสำรอง'],
     ['emergency_relation', 'ความสัมพันธ์ของผู้ติดต่อสำรอง'],
     ['emergency_phone', 'เบอร์โทรศัพท์ผู้ติดต่อสำรอง'],
@@ -348,6 +389,11 @@ function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
     if (!body[key] || String(body[key]).trim() === '') {
       return `กรุณากรอกข้อมูลให้ครบถ้วน: ${label}`;
     }
+  }
+
+  const contactSummary = composeContactChannelSummary(body);
+  if (!contactSummary) {
+    return 'กรุณาระบุช่องทางโซเชียลที่ใช้ติดต่ออย่างน้อย 1 ช่องทาง (Facebook, LINE, Instagram หรือ X)';
   }
 
   const age = Number(body.buyer_age);
@@ -365,6 +411,17 @@ function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
 
   if (extractDigits(body.buyer_phone) === extractDigits(body.emergency_phone)) {
     return 'เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่ซ้ำกับเบอร์โทรศัพท์ของผู้ซื้อ';
+  }
+
+  const accDigits = extractDigits(body.bank_account_no);
+  if (accDigits.length < 6) {
+    return 'กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทที่ใช้โอนเงินให้ครบถ้วน';
+  }
+
+  const normIdName = normalizePersonName(body.id_doc_fullname);
+  const normBankName = normalizePersonName(body.bank_account_name);
+  if (normIdName.length < 3 || normBankName !== normIdName) {
+    return 'ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)';
   }
 
   if (requireIdPhoto && (!body.id_card_image || !String(body.id_card_image).trim())) {
@@ -628,6 +685,7 @@ app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
     const effectiveSignedIp = ipInfo.ipAddress === '127.0.0.1' && publicIp ? publicIp : ipInfo.ipAddress;
     const nowIso = new Date().toISOString();
 
+    const contactSummary = composeContactChannelSummary(req.body);
     const merged = {
       ...contract,
       buyer_fullname: String(req.body.buyer_fullname).trim(),
@@ -635,12 +693,19 @@ app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
       buyer_age: Number(req.body.buyer_age),
       buyer_dob: String(req.body.buyer_dob).trim(),
       buyer_phone: String(req.body.buyer_phone).trim(),
-      buyer_contact_channel: String(req.body.buyer_contact_channel).trim(),
+      buyer_contact_channel: contactSummary,
+      contact_facebook: cleanSocialValue(req.body.contact_facebook),
+      contact_line: cleanSocialValue(req.body.contact_line),
+      contact_instagram: cleanSocialValue(req.body.contact_instagram),
+      contact_x: cleanSocialValue(req.body.contact_x),
       id_doc_type: String(req.body.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)').trim(),
       id_doc_fullname: String(req.body.id_doc_fullname).trim(),
       verification_date: String(req.body.verification_date).trim(),
       id_card_image: String(req.body.id_card_image || ''),
       id_card_raw_image: String(req.body.id_card_raw_image || ''),
+      bank_name: String(req.body.bank_name).trim(),
+      bank_account_no: String(req.body.bank_account_no).trim(),
+      bank_account_name: String(req.body.bank_account_name).trim(),
       emergency_name: String(req.body.emergency_name).trim(),
       emergency_relation: String(req.body.emergency_relation).trim(),
       emergency_phone: String(req.body.emergency_phone).trim(),
@@ -723,6 +788,7 @@ app.post('/api/public/contracts/walkin', signLimiter, async (req, res) => {
 
     const contractNo = await generateUniqueContractNo();
     const token = generateToken();
+    const contactSummary = composeContactChannelSummary(req.body);
 
     const record = {
       contract_no: contractNo,
@@ -745,13 +811,20 @@ app.post('/api/public/contracts/walkin', signLimiter, async (req, res) => {
       buyer_age: Number(req.body.buyer_age),
       buyer_dob: String(req.body.buyer_dob).trim(),
       buyer_phone: String(req.body.buyer_phone).trim(),
-      buyer_contact_channel: String(req.body.buyer_contact_channel).trim(),
+      buyer_contact_channel: contactSummary,
+      contact_facebook: cleanSocialValue(req.body.contact_facebook),
+      contact_line: cleanSocialValue(req.body.contact_line),
+      contact_instagram: cleanSocialValue(req.body.contact_instagram),
+      contact_x: cleanSocialValue(req.body.contact_x),
 
       id_doc_type: String(req.body.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)').trim(),
       id_doc_fullname: String(req.body.id_doc_fullname).trim(),
       verification_date: String(req.body.verification_date).trim(),
       id_card_image: String(req.body.id_card_image || ''),
       id_card_raw_image: String(req.body.id_card_raw_image || ''),
+      bank_name: String(req.body.bank_name).trim(),
+      bank_account_no: String(req.body.bank_account_no).trim(),
+      bank_account_name: String(req.body.bank_account_name).trim(),
 
       emergency_name: String(req.body.emergency_name).trim(),
       emergency_relation: String(req.body.emergency_relation).trim(),

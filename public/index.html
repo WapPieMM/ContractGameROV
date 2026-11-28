@@ -159,11 +159,11 @@
           </div>
         </section>
 
-        <!-- Section 1: ข้อมูลผู้ซื้อ -->
+        <!-- Section 1: ข้อมูลผู้ซื้อและช่องทางการติดต่อ -->
         <section class="form-section">
           <div class="section-heading">
             <span class="section-num">1</span>
-            <h2>ข้อมูลผู้ซื้อ</h2>
+            <h2>ข้อมูลผู้ซื้อและช่องทางการติดต่อ</h2>
           </div>
 
           <div class="field-grid">
@@ -189,9 +189,25 @@
               <input type="tel" id="buyer-phone" class="input-control" placeholder="08X-XXX-XXXX" required />
             </div>
 
-            <div class="field-group col-12">
-              <label class="field-label" for="buyer-contact-channel">ช่องทางติดต่อหลัก (LINE ID / ชื่อหรือลิงก์ Facebook) <span class="req-star">*</span></label>
-              <input type="text" id="buyer-contact-channel" class="input-control" placeholder="เช่น Facebook: Somchai Jaidee หรือ LINE ID: somchai_rov" required />
+            <div class="field-group col-12" style="margin-top:0.25rem;margin-bottom:-0.25rem;">
+              <div class="field-label" style="margin-bottom:0.1rem;">ช่องทางการติดต่อโซเชียล <span class="req-star">*</span> <span class="field-hint" style="font-weight:400;">(ระบุอย่างน้อย 1 ช่องทางที่ใช้ติดต่อกับทางร้าน ช่องที่ไม่มีเว้นว่างได้)</span></div>
+            </div>
+
+            <div class="field-group col-6">
+              <label class="field-label" for="contact-facebook">Facebook (ชื่อเฟซบุ๊ก / ลิงก์โปรไฟล์)</label>
+              <input type="text" id="contact-facebook" class="input-control" placeholder="เช่น Somchai Jaidee หรือลิงก์โปรไฟล์" />
+            </div>
+            <div class="field-group col-6">
+              <label class="field-label" for="contact-line">LINE (LINE ID / ชื่อไลน์)</label>
+              <input type="text" id="contact-line" class="input-control" placeholder="เช่น @somchai หรือ LINE ID" />
+            </div>
+            <div class="field-group col-6">
+              <label class="field-label" for="contact-instagram">Instagram (IG)</label>
+              <input type="text" id="contact-instagram" class="input-control" placeholder="เช่น @somchai.ig" />
+            </div>
+            <div class="field-group col-6">
+              <label class="field-label" for="contact-x">X (Twitter)</label>
+              <input type="text" id="contact-x" class="input-control" placeholder="เช่น @somchai_x" />
             </div>
           </div>
 
@@ -201,11 +217,11 @@
           </div>
         </section>
 
-        <!-- Section 2: ข้อมูลสำหรับยืนยันตัวตน -->
+        <!-- Section 2: ข้อมูลสำหรับยืนยันตัวตนและบัญชีที่ใช้โอนเงิน -->
         <section class="form-section">
           <div class="section-heading">
             <span class="section-num">2</span>
-            <h2>ข้อมูลสำหรับยืนยันตัวตน</h2>
+            <h2>ข้อมูลสำหรับยืนยันตัวตน &amp; บัญชีที่ใช้โอนเงิน</h2>
           </div>
 
           <div class="field-grid">
@@ -216,15 +232,57 @@
 
             <div class="field-group col-7">
               <div class="field-label-row">
-                <label class="field-label" for="id-doc-fullname">ชื่อ-นามสกุลบนเอกสาร <span class="req-star">*</span></label>
+                <label class="field-label" for="id-doc-fullname">ชื่อ-นามสกุลบนบัตรประชาชน <span class="req-star">*</span></label>
                 <button type="button" class="text-link-btn" id="btn-copy-buyer-name">ใช้ชื่อเดียวกับผู้ซื้อ</button>
               </div>
-              <input type="text" id="id-doc-fullname" class="input-control" placeholder="ระบุชื่อ-นามสกุลให้ตรงกับหน้าบัตร" required />
+              <input type="text" id="id-doc-fullname" class="input-control" placeholder="ระบุชื่อ-นามสกุลให้ตรงกับหน้าบัตรประชาชน" required />
             </div>
 
             <div class="field-group col-5">
               <label class="field-label" for="verification-date">วันที่ยืนยันตัวตน <span class="req-star">*</span></label>
               <input type="date" id="verification-date" class="input-control" required />
+            </div>
+          </div>
+
+          <!-- Customer Bank / Wallet Transfer Account (Must match ID card name) -->
+          <div class="id-studio" style="margin-top:1rem;margin-bottom:1rem;background:var(--pink-50);">
+            <div style="margin-bottom:0.65rem;">
+              <strong style="font-size:0.94rem;color:var(--pink-700);">🏦 บัญชีธนาคาร / วอลเล็ทที่ใช้โอนเงินชำระค่างวด (ชื่อบัญชีต้องตรงกับบัตรประชาชนเท่านั้น)</strong>
+              <div class="field-hint">ป้องกันปัญหาการสวมรอยหรือบัญชีม้า ทางร้านรับยอดโอนจากบัญชีที่มีชื่อตรงกับบัตรประชาชนของผู้ซื้อเท่านั้น</div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group col-6">
+                <label class="field-label" for="bank-name">ธนาคาร / ช่องทางที่ใช้โอนเงิน <span class="req-star">*</span></label>
+                <select id="bank-name" class="input-control" required>
+                  <option value="">— เลือกธนาคาร / วอลเล็ท —</option>
+                  <option value="กสิกรไทย (KBANK)">กสิกรไทย (KBANK)</option>
+                  <option value="ไทยพาณิชย์ (SCB)">ไทยพาณิชย์ (SCB)</option>
+                  <option value="กรุงไทย (KTB)">กรุงไทย (KTB)</option>
+                  <option value="กรุงเทพ (BBL)">กรุงเทพ (BBL)</option>
+                  <option value="กรุงศรีอยุธยา (BAY)">กรุงศรีอยุธยา (BAY)</option>
+                  <option value="ทหารไทยธนชาต (TTB)">ทหารไทยธนชาต (TTB)</option>
+                  <option value="ออมสิน (GSB)">ออมสิน (GSB)</option>
+                  <option value="ธ.ก.ส. (BAAC)">ธ.ก.ส. (BAAC)</option>
+                  <option value="เกียรตินาคินภัทร (KKP)">เกียรตินาคินภัทร (KKP)</option>
+                  <option value="ซีไอเอ็มบี ไทย (CIMB)">ซีไอเอ็มบี ไทย (CIMB)</option>
+                  <option value="ยูโอบี (UOB)">ยูโอบี (UOB)</option>
+                  <option value="TrueMoney Wallet">TrueMoney Wallet (ทรูมันนี่วอลเล็ท)</option>
+                  <option value="PromptPay (พร้อมเพย์)">PromptPay (พร้อมเพย์)</option>
+                  <option value="อื่น ๆ">อื่น ๆ</option>
+                </select>
+              </div>
+              <div class="field-group col-6">
+                <label class="field-label" for="bank-account-no">เลขที่บัญชี / เบอร์วอลเล็ทที่ใช้โอนเงิน <span class="req-star">*</span></label>
+                <input type="text" id="bank-account-no" class="input-control" placeholder="เช่น 123-4-56789-0 หรือเบอร์วอลเล็ท" required />
+              </div>
+              <div class="field-group col-12">
+                <div class="field-label-row">
+                  <label class="field-label" for="bank-account-name">ชื่อ-นามสกุลเจ้าของบัญชีที่ใช้โอนเงิน (ต้องตรงกับบัตรประชาชนเท่านั้น) <span class="req-star">*</span></label>
+                  <button type="button" class="text-link-btn" id="btn-copy-id-name-to-bank">ดึงชื่อจากบัตรประชาชน</button>
+                </div>
+                <input type="text" id="bank-account-name" class="input-control" placeholder="ระบุชื่อ-นามสกุลเจ้าของบัญชี (ห้ามใช้บัญชีบุคคลอื่น)" required />
+                <div id="bank-name-match-hint" class="field-hint" style="margin-top:0.25rem;font-weight:600;">* ระบบจะตรวจสอบให้ตรงกับชื่อ-นามสกุลบนบัตรประชาชนโดยอัตโนมัติ</div>
+              </div>
             </div>
           </div>
 

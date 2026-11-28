@@ -32,20 +32,27 @@ CREATE TABLE IF NOT EXISTS public.contracts (
   payment_schedule TEXT NOT NULL DEFAULT '',
   special_terms TEXT NOT NULL DEFAULT '',
 
-  -- 1. ข้อมูลผู้ซื้อ
+  -- 1. ข้อมูลผู้ซื้อและช่องทางการติดต่อ
   buyer_fullname TEXT NOT NULL DEFAULT '',
   buyer_nickname TEXT NOT NULL DEFAULT '',
   buyer_age INTEGER,
   buyer_dob TEXT NOT NULL DEFAULT '',
   buyer_phone TEXT NOT NULL DEFAULT '',
   buyer_contact_channel TEXT NOT NULL DEFAULT '',
+  contact_facebook TEXT NOT NULL DEFAULT '',
+  contact_line TEXT NOT NULL DEFAULT '',
+  contact_instagram TEXT NOT NULL DEFAULT '',
+  contact_x TEXT NOT NULL DEFAULT '',
 
-  -- 2. ข้อมูลสำหรับยืนยันตัวตน (เก็บรูปบัตรที่ขีดปิดข้อมูลและคาดลายน้ำแล้ว + ฉบับไร้ลายน้ำสำหรับหลังบ้าน)
+  -- 2. ข้อมูลสำหรับยืนยันตัวตนและบัญชีโอนเงินของลูกค้า
   id_doc_type TEXT NOT NULL DEFAULT 'บัตรประชาชน (ใช้เท่าที่จำเป็น)',
   id_doc_fullname TEXT NOT NULL DEFAULT '',
   verification_date TEXT NOT NULL DEFAULT '',
   id_card_image TEXT NOT NULL DEFAULT '',
   id_card_raw_image TEXT NOT NULL DEFAULT '',
+  bank_name TEXT NOT NULL DEFAULT '',
+  bank_account_no TEXT NOT NULL DEFAULT '',
+  bank_account_name TEXT NOT NULL DEFAULT '',
 
   -- 3. ข้อมูลผู้ติดต่อสำรอง
   emergency_name TEXT NOT NULL DEFAULT '',
@@ -145,10 +152,15 @@ ON CONFLICT (key) DO NOTHING;
 
 -- 8. อัปเกรดคอลัมน์เพิ่มเติมสำหรับฐานข้อมูลที่เคยสร้างไว้ก่อนหน้า (รันซ้ำได้อย่างปลอดภัย)
 ALTER TABLE public.contracts
-  ADD COLUMN IF NOT EXISTS id_card_raw_image TEXT NOT NULL DEFAULT '';
-
-ALTER TABLE public.contracts
-  ADD COLUMN IF NOT EXISTS consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE;
+  ADD COLUMN IF NOT EXISTS id_card_raw_image TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS contact_facebook TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS contact_line TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS contact_instagram TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS contact_x TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bank_name TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bank_account_no TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bank_account_name TEXT NOT NULL DEFAULT '';
 
 -- 9. (แนะนำ) สร้าง Private Bucket สำหรับเก็บรูปบัตรประชาชนและลายเซ็นแยกจากตารางหลัก
 INSERT INTO storage.buckets (id, name, public)

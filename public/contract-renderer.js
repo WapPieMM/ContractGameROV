@@ -120,23 +120,34 @@
         ${dealBlock}
 
         <div class="doc-block">
-          <h3 class="doc-block-title">1. ข้อมูลผู้ซื้อ</h3>
+          <h3 class="doc-block-title">1. ข้อมูลผู้ซื้อและช่องทางการติดต่อ</h3>
           <div class="doc-kv-grid">
             <div><span class="doc-kv-label">ชื่อ-นามสกุลจริง :</span> <span class="doc-kv-val">${esc(c.buyer_fullname || '-')}</span></div>
             <div><span class="doc-kv-label">ชื่อเล่น :</span> <span class="doc-kv-val">${esc(c.buyer_nickname || '-')}</span></div>
             <div><span class="doc-kv-label">อายุ :</span> <span class="doc-kv-val">${esc(c.buyer_age ? c.buyer_age + ' ปี' : '-')}</span></div>
             <div><span class="doc-kv-label">วัน/เดือน/ปีเกิด :</span> <span class="doc-kv-val">${esc(fmtThaiDate(c.buyer_dob))}</span></div>
             <div><span class="doc-kv-label">เบอร์โทรศัพท์ :</span> <span class="doc-kv-val">${esc(c.buyer_phone || '-')}</span></div>
-            <div><span class="doc-kv-label">ช่องทางติดต่อหลัก (LINE / Facebook) :</span> <span class="doc-kv-val">${esc(c.buyer_contact_channel || '-')}</span></div>
+            ${(c.contact_facebook || c.contact_line || c.contact_instagram || c.contact_x) ? `
+              <div><span class="doc-kv-label">Facebook :</span> <span class="doc-kv-val">${esc(c.contact_facebook || '-')}</span></div>
+              <div><span class="doc-kv-label">LINE :</span> <span class="doc-kv-val">${esc(c.contact_line || '-')}</span></div>
+              <div><span class="doc-kv-label">Instagram :</span> <span class="doc-kv-val">${esc(c.contact_instagram || '-')}</span></div>
+              <div><span class="doc-kv-label">X (Twitter) :</span> <span class="doc-kv-val">${esc(c.contact_x || '-')}</span></div>
+            ` : `
+              <div><span class="doc-kv-label">ช่องทางติดต่อหลัก :</span> <span class="doc-kv-val">${esc(c.buyer_contact_channel || '-')}</span></div>
+            `}
           </div>
         </div>
 
         <div class="doc-block">
-          <h3 class="doc-block-title">2. ข้อมูลสำหรับยืนยันตัวตน</h3>
+          <h3 class="doc-block-title">2. ข้อมูลสำหรับยืนยันตัวตนและบัญชีที่ใช้โอนเงิน</h3>
           <div class="doc-kv-grid">
             <div class="doc-kv-full"><span class="doc-kv-label">เอกสารยืนยันตัวตน :</span> <span class="doc-kv-val">${esc(c.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)')}</span></div>
             <div><span class="doc-kv-label">ชื่อ-นามสกุลบนเอกสาร :</span> <span class="doc-kv-val">${esc(c.id_doc_fullname || '-')}</span></div>
             <div><span class="doc-kv-label">วันที่ยืนยันตัวตน :</span> <span class="doc-kv-val">${esc(fmtThaiDate(c.verification_date))}</span></div>
+            ${(c.bank_name || c.bank_account_no || c.bank_account_name) ? `
+              <div><span class="doc-kv-label">บัญชี/ช่องทางที่ใช้โอนเงิน :</span> <span class="doc-kv-val">${esc(c.bank_name || '-')} (${esc(c.bank_account_no || '-')})</span></div>
+              <div><span class="doc-kv-label">ชื่อเจ้าของบัญชีโอนเงิน :</span> <span class="doc-kv-val">${esc(c.bank_account_name || '-')} (ตรงกับบัตรประชาชน)</span></div>
+            ` : ''}
           </div>
           ${idPhotoHtml}
         </div>

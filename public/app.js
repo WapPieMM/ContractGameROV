@@ -64,11 +64,29 @@
     'walkin-account-code', 'walkin-schedule', 'walkin-total-price',
     'walkin-down-payment-percent', 'walkin-installment-count', 'walkin-installment-amount',
     'buyer-fullname', 'buyer-nickname', 'buyer-dob', 'buyer-age',
-    'buyer-phone', 'buyer-contact-channel',
+    'buyer-phone', 'contact-facebook', 'contact-line', 'contact-instagram', 'contact-x',
     'id-doc-type', 'id-doc-fullname',
+    'bank-name', 'bank-account-no', 'bank-account-name',
     'emergency-name', 'emergency-relation', 'emergency-phone', 'emergency-aware',
     'edu-school', 'edu-grade', 'signer-printed-name'
   ];
+
+  function normalizePersonName(raw) {
+    let s = String(raw || '').trim().toLowerCase();
+    if (!s) return '';
+    const prefixes = [
+      'ว่าที่ร้อยตรีหญิง', 'ว่าที่ร้อยตรี', 'ว่าที่ ร.ต.หญิง', 'ว่าที่ ร.ต.',
+      'เด็กชาย', 'เด็กหญิง', 'นางสาว', 'น.ส.', 'ด.ช.', 'ด.ญ.',
+      'นาย', 'นาง', 'คุณ', 'mr.', 'mrs.', 'ms.', 'miss', 'mr ', 'mrs ', 'ms '
+    ];
+    for (const p of prefixes) {
+      if (s.startsWith(p)) {
+        s = s.slice(p.length).trim();
+        break;
+      }
+    }
+    return s.replace(/[\s.\-_]+/g, '');
+  }
 
   function saveFormDraft() {
     const draft = {};
@@ -109,6 +127,8 @@
         if (ageInput) ageInput.dispatchEvent(new Event('input'));
         const wTotal = document.getElementById('walkin-total-price');
         if (wTotal) wTotal.dispatchEvent(new Event('input'));
+        const bankIn = document.getElementById('bank-account-name');
+        if (bankIn) bankIn.dispatchEvent(new Event('input'));
       }
     } catch {}
   }
@@ -248,6 +268,36 @@
       }
     });
 
+    const idDocNameInput = document.getElementById('id-doc-fullname');
+    const bankAccNameInput = document.getElementById('bank-account-name');
+    const bankMatchHint = document.getElementById('bank-name-match-hint');
+
+    function refreshBankNameMatchHint() {
+      if (!bankMatchHint || !idDocNameInput || !bankAccNameInput) return;
+      const idRaw = idDocNameInput.value.trim();
+      const bankRaw = bankAccNameInput.value.trim();
+      if (!bankRaw) {
+        bankMatchHint.style.color = '';
+        bankMatchHint.textContent = '* ระบบจะตรวจสอบให้ตรงกับชื่อ-นามสกุลบนบัตรประชาชนโดยอัตโนมัติ';
+        return;
+      }
+      const normId = normalizePersonName(idRaw);
+      const normBank = normalizePersonName(bankRaw);
+      if (!normId) {
+        bankMatchHint.style.color = 'var(--seal-gold)';
+        bankMatchHint.textContent = '⚠ กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนด้านบนก่อนเพื่อตรวจสอบความตรงกัน';
+      } else if (normId.length >= 3 && normBank === normId) {
+        bankMatchHint.style.color = 'var(--status-emerald)';
+        bankMatchHint.textContent = '✓ ชื่อเจ้าของบัญชีตรงกับชื่อ-นามสกุลบนบัตรประชาชน';
+      } else {
+        bankMatchHint.style.color = 'var(--status-crimson)';
+        bankMatchHint.textContent = '✕ ชื่อเจ้าของบัญชีไม่ตรงกับชื่อบนบัตรประชาชน (อนุญาตเฉพาะบัญชีชื่อตรงกับบัตรเท่านั้น)';
+      }
+    }
+
+    idDocNameInput.addEventListener('input', refreshBankNameMatchHint);
+    bankAccNameInput.addEventListener('input', refreshBankNameMatchHint);
+
     document.getElementById('btn-copy-buyer-name').addEventListener('click', () => {
       const val = buyerNameInput.value.trim();
       if (!val) {
@@ -255,9 +305,29 @@
         buyerNameInput.focus();
         return;
       }
-      document.getElementById('id-doc-fullname').value = val;
+      idDocNameInput.value = val;
+      if (!bankAccNameInput.value.trim()) {
+        bankAccNameInput.value = val;
+      }
+      refreshBankNameMatchHint();
       saveFormDraft();
     });
+
+    const copyIdToBankBtn = document.getElementById('btn-copy-id-name-to-bank');
+    if (copyIdToBankBtn) {
+      copyIdToBankBtn.addEventListener('click', () => {
+        const val = idDocNameInput.value.trim() || buyerNameInput.value.trim();
+        if (!val) {
+          showToast('กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนก่อน');
+          idDocNameInput.focus();
+          return;
+        }
+        if (!idDocNameInput.value.trim()) idDocNameInput.value = val;
+        bankAccNameInput.value = val;
+        refreshBankNameMatchHint();
+        saveFormDraft();
+      });
+    }
 
     // Walk-in installment auto calculator (down payment entered as %)
     const wTotal = document.getElementById('walkin-total-price');
@@ -801,6 +871,32 @@
         return showError('เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่เป็นเบอร์เดียวกับผู้ซื้อ');
       }
 
+      const fbVal = document.getElementById('contact-facebook').value.trim();
+      const lineVal = document.getElementById('contact-line').value.trim();
+      const igVal = document.getElementById('contact-instagram').value.trim();
+      const xVal = document.getElementById('contact-x').value.trim();
+      const hasSocial = [fbVal, lineVal, igVal, xVal].some((v) => v && v !== '-');
+      if (!hasSocial) {
+        return showError('กรุณาระบุช่องทางโซเชียลอย่างน้อย 1 ช่องทางในส่วนที่ 1 (Facebook, LINE, Instagram หรือ X)');
+      }
+
+      const bankNameVal = document.getElementById('bank-name').value.trim();
+      const bankAccNoVal = document.getElementById('bank-account-no').value.trim();
+      const bankAccNameVal = document.getElementById('bank-account-name').value.trim();
+      const idDocNameVal = document.getElementById('id-doc-fullname').value.trim();
+
+      if (!bankNameVal) {
+        return showError('กรุณาเลือกธนาคารหรือช่องทางที่ใช้โอนเงินในส่วนที่ 2');
+      }
+      if (bankAccNoVal.replace(/\D+/g, '').length < 6) {
+        return showError('กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทที่ใช้โอนเงินให้ครบถ้วน');
+      }
+      const normId = normalizePersonName(idDocNameVal);
+      const normBank = normalizePersonName(bankAccNameVal);
+      if (!normBank || normId.length < 3 || normBank !== normId) {
+        return showError('ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)');
+      }
+
       if (state.requireIdPhoto && !state.hasIdImage) {
         return showError('กรุณาอัปโหลดรูปบัตรประชาชน (และขีดปิดข้อมูลที่ไม่จำเป็น) ในส่วนที่ 2 ก่อนลงนาม');
       }
@@ -825,13 +921,19 @@
         buyer_dob: document.getElementById('buyer-dob').value,
         buyer_age: document.getElementById('buyer-age').value,
         buyer_phone: document.getElementById('buyer-phone').value.trim(),
-        buyer_contact_channel: document.getElementById('buyer-contact-channel').value.trim(),
+        contact_facebook: fbVal,
+        contact_line: lineVal,
+        contact_instagram: igVal,
+        contact_x: xVal,
 
         id_doc_type: document.getElementById('id-doc-type').value.trim(),
-        id_doc_fullname: document.getElementById('id-doc-fullname').value.trim(),
+        id_doc_fullname: idDocNameVal,
         verification_date: document.getElementById('verification-date').value,
         id_card_image: state.exportIdCardDataUrl(),
         id_card_raw_image: state.exportIdCardRawDataUrl(),
+        bank_name: bankNameVal,
+        bank_account_no: bankAccNoVal,
+        bank_account_name: bankAccNameVal,
 
         emergency_name: document.getElementById('emergency-name').value.trim(),
         emergency_relation: document.getElementById('emergency-relation').value,

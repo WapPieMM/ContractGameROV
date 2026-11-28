@@ -37,7 +37,14 @@ async function sendDiscordWebhook(webhookUrl, contract, baseUrl) {
         fields: [
           {
             name: 'ผู้ทำสัญญา (ผู้ซื้อ)',
-            value: `**${contract.buyer_fullname || '-'}** (${contract.buyer_nickname || '-'}, อายุ ${contract.buyer_age || '-'} ปี)\nโทร: \`${contract.buyer_phone || '-'}\`\nติดต่อ: ${contract.buyer_contact_channel || '-'}`,
+            value: [
+              `**${contract.buyer_fullname || '-'}** (${contract.buyer_nickname || '-'}, อายุ ${contract.buyer_age || '-'} ปี)`,
+              `โทร: \`${contract.buyer_phone || '-'}\``,
+              `โซเชียล: ${contract.buyer_contact_channel || '-'}`,
+              contract.bank_name || contract.bank_account_no
+                ? `บัญชีโอนเงิน: **${contract.bank_name || '-'}** \`${contract.bank_account_no || '-'}\` (${contract.bank_account_name || '-'})`
+                : null
+            ].filter(Boolean).join('\n'),
             inline: false
           },
           {
@@ -133,8 +140,12 @@ function buildLineSummaryText(contract, baseUrl) {
     `เลขที่: ${contract.contract_no}`,
     `ผู้ซื้อ: ${contract.buyer_fullname} (${contract.buyer_nickname}, ${contract.buyer_age} ปี)`,
     `โทร: ${contract.buyer_phone}`,
-    `ติดต่อ: ${contract.buyer_contact_channel}`
+    `โซเชียล: ${contract.buyer_contact_channel}`
   ];
+
+  if (contract.bank_name || contract.bank_account_no) {
+    lines.push(`บัญชีโอนเงิน: ${contract.bank_name} ${contract.bank_account_no} (${contract.bank_account_name})`);
+  }
 
   if (contract.account_code || contract.total_price > 0) {
     lines.push(`ไอดี: ${contract.account_code || contract.game_name}`);
