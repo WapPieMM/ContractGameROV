@@ -56,7 +56,7 @@ function generateToken() {
 function buildDefaultSettings() {
   const defaultAdminPassword = process.env.ADMIN_PASSWORD || 'admin1234';
   return {
-    shop_name: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
+    shop_name: 'ร้านค้า Jellybet',
     shop_contact: 'ติดต่อแอดมินผ่านแชทหลักของทางร้าน',
     watermark_text: 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น',
     allow_walkin: '1',
@@ -732,6 +732,8 @@ async function patchContractAdmin(id, updates) {
 
 async function deleteContract(id) {
   const numId = Number(id);
+  if (!Number.isFinite(numId) || numId <= 0) return;
+
   if (useSupabase) {
     const { data: existing } = await supabase
       .from('contracts')
@@ -741,6 +743,7 @@ async function deleteContract(id) {
     if (existing) {
       await removeContractStorageObjects(existing);
     }
+    await supabase.from('ip_logs').delete().eq('contract_id', numId).catch(() => {});
     const { error } = await supabase.from('contracts').delete().eq('id', numId);
     if (error) throw new Error(error.message);
     await deleteSupabaseContractSidecar(numId);
@@ -751,6 +754,36 @@ async function deleteContract(id) {
   store.contracts = store.contracts.filter((c) => Number(c.id) !== numId);
   store.ip_logs = store.ip_logs.filter((l) => Number(l.contract_id) !== numId);
   writeLocalStore(store);
+}
+
+async function deleteContractsBulk(ids = []) {
+  const validIds = Array.from(
+    new Set(ids.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0))
+  );
+  if (!validIds.length) return 0;
+
+  if (useSupabase) {
+    const { data: rows } = await supabase
+      .from('contracts')
+      .select('id, id_card_image, id_card_raw_image, signature_image')
+      .in('id', validIds);
+    if (Array.isArray(rows) && rows.length) {
+      await Promise.all(rows.map((r) => removeContractStorageObjects(r)));
+    }
+    await supabase.from('ip_logs').delete().in('contract_id', validIds).catch(() => {});
+    const { error } = await supabase.from('contracts').delete().in('id', validIds);
+    if (error) throw new Error(error.message);
+    await Promise.all(validIds.map((id) => deleteSupabaseContractSidecar(id)));
+    return validIds.length;
+  }
+
+  const idSet = new Set(validIds);
+  const store = readLocalStore();
+  const before = store.contracts.length;
+  store.contracts = store.contracts.filter((c) => !idSet.has(Number(c.id)));
+  store.ip_logs = store.ip_logs.filter((l) => !idSet.has(Number(l.contract_id)));
+  writeLocalStore(store);
+  return before - store.contracts.length;
 }
 
 const LIST_COLUMNS = [
@@ -1056,6 +1089,7 @@ module.exports = {
   updateContractSign,
   patchContractAdmin,
   deleteContract,
+  deleteContractsBulk,
   listContracts,
   getStats,
   getContractIpLogs,

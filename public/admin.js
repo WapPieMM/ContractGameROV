@@ -24,8 +24,11 @@
 
   const state = {
     token: safeStorage.get('rov_admin_token'),
-    shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
+    shopName: 'ร้านค้า Jellybet',
     activeContractDetail: null,
+    currentRows: [],
+    selectedContractsMap: new Map(),
+    pendingDeleteTargets: [],
     page: 1,
     pageSize: 25,
     totalPages: 1
@@ -160,20 +163,164 @@
     }
   }
 
+  function syncSelectionUi() {
+    const bulkBtn = document.getElementById('btn-bulk-delete-contracts');
+    const selectAllEl = document.getElementById('select-all-contracts');
+    const selectedCount = state.selectedContractsMap.size;
+
+    if (bulkBtn) {
+      bulkBtn.textContent = `ลบที่เลือก (${selectedCount})`;
+      bulkBtn.classList.toggle('hidden', selectedCount === 0);
+    }
+
+    if (selectAllEl) {
+      const pageRows = state.currentRows || [];
+      if (!pageRows.length) {
+        selectAllEl.checked = false;
+        selectAllEl.indeterminate = false;
+        selectAllEl.disabled = true;
+      } else {
+        selectAllEl.disabled = false;
+        const checkedOnPage = pageRows.filter((r) => state.selectedContractsMap.has(Number(r.id))).length;
+        selectAllEl.checked = checkedOnPage === pageRows.length;
+        selectAllEl.indeterminate = checkedOnPage > 0 && checkedOnPage < pageRows.length;
+      }
+    }
+  }
+
+  function openDeleteConfirmModal(targets) {
+    const list = (targets || []).filter(Boolean);
+    if (!list.length) return;
+    state.pendingDeleteTargets = list;
+
+    const summaryEl = document.getElementById('delete-confirm-summary');
+    const confirmBtn = document.getElementById('btn-confirm-delete');
+    if (list.length === 1) {
+      const c = list[0];
+      const who = c.buyer_fullname
+        ? `ผู้ซื้อ: ${esc(c.buyer_fullname)}`
+        : (c.account_code ? `รายการ: ${esc(c.account_code)}` : 'ยังไม่มีผู้ซื้อลงนาม');
+      summaryEl.innerHTML = `
+        ต้องการลบใบสัญญาเลขที่ <strong style="font-family:var(--font-mono);">${esc(c.contract_no)}</strong><br/>
+        <span style="font-size:0.86rem;color:var(--ink-secondary);">${who} • สถานะ: ${esc(statusLabel(c.status))}</span>
+      `;
+      confirmBtn.textContent = 'ยืนยันลบใบสัญญานี้';
+    } else {
+      const previewNos = list
+        .slice(0, 5)
+        .map((c) => `<code>${esc(c.contract_no)}</code>`)
+        .join(', ');
+      const extra = list.length > 5 ? ` และอีก ${list.length - 5} รายการ` : '';
+      summaryEl.innerHTML = `
+        ต้องการลบใบสัญญาที่เลือกทั้งหมด <strong>${list.length} รายการ</strong> ออกจากระบบใช่หรือไม่?<br/>
+        <div style="margin-top:0.35rem;font-size:0.84rem;color:var(--ink-secondary);">${previewNos}${extra}</div>
+      `;
+      confirmBtn.textContent = `ยืนยันลบทั้ง ${list.length} รายการ`;
+    }
+
+    document.getElementById('delete-confirm-modal').classList.remove('hidden');
+  }
+
+  function setupDeleteConfirmModal() {
+    const modal = document.getElementById('delete-confirm-modal');
+    if (!modal) return;
+
+    const close = () => {
+      modal.classList.add('hidden');
+      state.pendingDeleteTargets = [];
+    };
+
+    document.getElementById('btn-cancel-delete').addEventListener('click', close);
+    document.getElementById('btn-cancel-delete-x').addEventListener('click', close);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    const selectAllEl = document.getElementById('select-all-contracts');
+    if (selectAllEl) {
+      selectAllEl.addEventListener('change', () => {
+        const shouldCheck = selectAllEl.checked;
+        (state.currentRows || []).forEach((row) => {
+          const id = Number(row.id);
+          if (shouldCheck) state.selectedContractsMap.set(id, row);
+          else state.selectedContractsMap.delete(id);
+        });
+        document.querySelectorAll('#contracts-tbody .js-row-check').forEach((cb) => {
+          cb.checked = shouldCheck;
+        });
+        syncSelectionUi();
+      });
+    }
+
+    const bulkBtn = document.getElementById('btn-bulk-delete-contracts');
+    if (bulkBtn) {
+      bulkBtn.addEventListener('click', () => {
+        const targets = Array.from(state.selectedContractsMap.values());
+        openDeleteConfirmModal(targets);
+      });
+    }
+
+    const confirmBtn = document.getElementById('btn-confirm-delete');
+    confirmBtn.addEventListener('click', async () => {
+      const targets = state.pendingDeleteTargets || [];
+      if (!targets.length) return;
+      const ids = targets.map((c) => Number(c.id));
+      confirmBtn.disabled = true;
+      try {
+        if (ids.length === 1) {
+          await apiFetch(`/api/admin/contracts/${ids[0]}`, { method: 'DELETE' });
+        } else {
+          await apiFetch('/api/admin/contracts/bulk-delete', {
+            method: 'POST',
+            body: JSON.stringify({ ids })
+          });
+        }
+
+        ids.forEach((id) => state.selectedContractsMap.delete(id));
+        if (state.activeContractDetail && ids.includes(Number(state.activeContractDetail.contract.id))) {
+          document.getElementById('contract-detail-modal').classList.add('hidden');
+          state.activeContractDetail = null;
+        }
+
+        const remainingOnPage = (state.currentRows || []).filter((r) => !ids.includes(Number(r.id))).length;
+        if (remainingOnPage === 0 && state.page > 1) {
+          state.page -= 1;
+        }
+
+        close();
+        showToast(ids.length === 1 ? 'ลบใบสัญญาเรียบร้อยแล้ว' : `ลบใบสัญญา ${ids.length} รายการเรียบร้อยแล้ว`);
+        await loadStatsAndContracts();
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        confirmBtn.disabled = false;
+      }
+    });
+  }
+
   function renderContractsTable(rows) {
+    state.currentRows = rows || [];
     const tbody = document.getElementById('contracts-tbody');
     if (!rows.length) {
       tbody.innerHTML = `
         <tr>
-          <td colspan="6" style="text-align:center;padding:2.25rem;color:var(--ink-muted);">
+          <td colspan="7" style="text-align:center;padding:2.25rem;color:var(--ink-muted);">
             ยังไม่มีรายการใบสัญญาในหมวดนี้ กดปุ่ม <strong>"+ ออกลิงก์สัญญาใหม่"</strong> เพื่อเริ่มต้น
           </td>
         </tr>
       `;
+      syncSelectionUi();
       return;
     }
 
+    const rowMap = new Map();
     tbody.innerHTML = rows.map((c) => {
+      const id = Number(c.id);
+      rowMap.set(id, c);
+      if (state.selectedContractsMap.has(id)) {
+        state.selectedContractsMap.set(id, c);
+      }
+      const isChecked = state.selectedContractsMap.has(id);
       const shareUrl = `${window.location.origin}/c/${c.token}`;
       const effectiveIp = c.public_ip && c.public_ip !== c.signed_ip
         ? `${c.signed_ip} (${c.public_ip})`
@@ -206,6 +353,9 @@
 
       return `
         <tr>
+          <td style="text-align:center;">
+            <input type="checkbox" class="contract-row-check js-row-check" data-id="${id}" ${isChecked ? 'checked' : ''} aria-label="เลือกสัญญา ${esc(c.contract_no)}" />
+          </td>
           <td>
             <div style="font-family:var(--font-mono);font-weight:600;font-size:0.84rem;">${esc(c.contract_no)}</div>
             <div style="font-size:0.76rem;color:var(--ink-muted);">${esc(fmtThaiDateTime(c.signed_at || c.created_at))}</div>
@@ -219,13 +369,24 @@
           <td>${statusPillHtml(c.status)}</td>
           <td>
             <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm js-open-detail" data-id="${c.id}">เปิดดู</button>
+              <button type="button" class="btn btn-primary btn-sm js-open-detail" data-id="${id}">เปิดดู</button>
               <button type="button" class="btn btn-outline btn-sm js-copy-link" data-url="${esc(shareUrl)}">คัดลอกลิงก์</button>
+              <button type="button" class="btn btn-danger-outline btn-sm js-delete-row" data-id="${id}" title="ลบใบสัญญานี้">ลบ</button>
             </div>
           </td>
         </tr>
       `;
     }).join('');
+
+    tbody.querySelectorAll('.js-row-check').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const id = Number(cb.dataset.id);
+        const row = rowMap.get(id);
+        if (cb.checked && row) state.selectedContractsMap.set(id, row);
+        else state.selectedContractsMap.delete(id);
+        syncSelectionUi();
+      });
+    });
 
     tbody.querySelectorAll('.js-open-detail').forEach((btn) => {
       btn.addEventListener('click', () => openContractDetail(Number(btn.dataset.id)));
@@ -241,6 +402,15 @@
         }
       });
     });
+
+    tbody.querySelectorAll('.js-delete-row').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = rowMap.get(Number(btn.dataset.id));
+        if (row) openDeleteConfirmModal([row]);
+      });
+    });
+
+    syncSelectionUi();
   }
 
   // --- Contract Detail Modal ---
@@ -440,18 +610,9 @@
       await exportContractPdf(state.activeContractDetail.contract, state.shopName, includePhoto, useRaw);
     });
 
-    document.getElementById('btn-delete-contract').addEventListener('click', async () => {
+    document.getElementById('btn-delete-contract').addEventListener('click', () => {
       if (!state.activeContractDetail) return;
-      const c = state.activeContractDetail.contract;
-      if (!confirm(`ยืนยันการลบใบสัญญา ${c.contract_no} ออกจากระบบถาวรหรือไม่?`)) return;
-      try {
-        await apiFetch(`/api/admin/contracts/${c.id}`, { method: 'DELETE' });
-        modal.classList.add('hidden');
-        showToast('ลบใบสัญญาเรียบร้อยแล้ว');
-        loadStatsAndContracts();
-      } catch (err) {
-        showToast(err.message);
-      }
+      openDeleteConfirmModal([state.activeContractDetail.contract]);
     });
   }
 
@@ -523,7 +684,7 @@
         document.getElementById('btn-open-created-url').href = res.share_url;
 
         const msgTemplate = [
-          `📄 แบบฟอร์มสัญญาซื้อขายและยืนยันตัวตนผ่อนชำระไอดีเกม (${state.shopName})`,
+          `📄 ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet`,
           `เลขที่สัญญา: ${c.contract_no}`,
           `รายการไอดี: ${c.account_code || c.game_name}`,
           `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)} (${pct}%)`,
@@ -751,6 +912,7 @@
 
   async function init() {
     setupAuthAndFilters();
+    setupDeleteConfirmModal();
     setupDetailModalActions();
     setupCreateContractForm();
     setupSettingsForm();

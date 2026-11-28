@@ -19,6 +19,7 @@ const {
   updateContractSign,
   patchContractAdmin,
   deleteContract,
+  deleteContractsBulk,
   listContracts,
   getStats,
   getContractIpLogs,
@@ -1086,6 +1087,20 @@ app.patch('/api/admin/contracts/:id', requireAdmin, async (req, res) => {
     });
 
     res.json({ ok: true, contract: updated });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/contracts/bulk-delete', requireAdmin, async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body.ids) ? req.body.ids : [];
+    const ids = rawIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0);
+    if (!ids.length) {
+      return res.status(400).json({ error: 'กรุณาเลือกรายการใบสัญญาที่ต้องการลบอย่างน้อย 1 รายการ' });
+    }
+    const deletedCount = await deleteContractsBulk(ids);
+    res.json({ ok: true, deleted_count: deletedCount });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -139,7 +139,7 @@ ALTER TABLE public.ip_logs ENABLE ROW LEVEL SECURITY;
 
 -- 7. เพิ่มค่าเริ่มต้นของร้านค้า (หากยังไม่มีในตาราง settings)
 INSERT INTO public.settings (key, value) VALUES
-  ('shop_name', 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV'),
+  ('shop_name', 'ร้านค้า Jellybet'),
   ('shop_contact', 'ติดต่อแอดมินผ่านแชทหลักของทางร้าน'),
   ('watermark_text', 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น'),
   ('allow_walkin', '1'),

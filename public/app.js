@@ -22,7 +22,7 @@
   const state = {
     mode: 'walkin', // 'walkin' | 'token'
     token: null,
-    shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
+    shopName: 'ร้านค้า Jellybet',
     watermarkText: 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น',
     requireIdPhoto: true,
     detectedIp: '',

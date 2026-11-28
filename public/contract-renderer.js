@@ -104,8 +104,8 @@
       <div class="contract-doc-sheet">
         <div class="doc-official-header">
           <div>
-            <div class="doc-shop-badge">${esc(shopName || 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV')}</div>
-            <h2 class="doc-main-title">ใบสัญญาซื้อขายและยืนยันตัวตนการผ่อนชำระไอดีเกม RoV</h2>
+            <div class="doc-shop-badge">${esc(shopName || 'ร้านค้า Jellybet')}</div>
+            <h2 class="doc-main-title">ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet</h2>
             <div style="font-size:0.86rem;color:#475569;margin-top:0.2rem;">
               เอกสารอิเล็กทรอนิกส์เพื่อความปลอดภัยในการซื้อขายและป้องกันปัญหาการผิดนัดชำระหรือยึดไอดีระหว่างผ่อน
             </div>
