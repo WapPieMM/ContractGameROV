@@ -561,6 +561,17 @@ app.get('/api/public/verify/:contractNo', async (req, res) => {
   }
 });
 
+// --- Health Check (Google AI Studio / Cloud Run / Vercel) ---
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, storage_mode: getStorageMode() });
+});
+
+function buildSessionCookie(req, value, maxAge) {
+  const isHttps = req.secure || req.headers['x-forwarded-proto']?.split(',')[0]?.trim() === 'https';
+  const sameSite = isHttps ? 'SameSite=None; Secure' : 'SameSite=Lax';
+  return `rov_admin_session=${encodeURIComponent(value)}; Path=/; HttpOnly; ${sameSite}; Max-Age=${maxAge}`;
+}
+
 // --- Admin Auth & Management API ---
 app.post('/api/admin/login', async (req, res) => {
   try {
@@ -571,10 +582,7 @@ app.post('/api/admin/login', async (req, res) => {
     }
 
     const token = createAdminToken(getHmacSecret(settings));
-    res.setHeader(
-      'Set-Cookie',
-      `rov_admin_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 7}`
-    );
+    res.setHeader('Set-Cookie', buildSessionCookie(req, token, 60 * 60 * 24 * 7));
     res.json({ ok: true, token, storage_mode: getStorageMode() });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -582,7 +590,7 @@ app.post('/api/admin/login', async (req, res) => {
 });
 
 app.post('/api/admin/logout', (req, res) => {
-  res.setHeader('Set-Cookie', 'rov_admin_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  res.setHeader('Set-Cookie', buildSessionCookie(req, '', 0));
   res.json({ ok: true });
 });
 
@@ -849,8 +857,8 @@ app.get('/', (req, res) => {
 });
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`RoV Contract System running on http://localhost:${PORT} [storage=${getStorageMode()}]`);
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`RoV Contract System running on http://0.0.0.0:${PORT} [storage=${getStorageMode()}]`);
   });
 }
 

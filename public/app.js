@@ -628,7 +628,9 @@
         }
 
         if (data.contract && data.contract.token) {
-          window.history.replaceState(null, '', `/c/${data.contract.token}`);
+          try {
+            window.history.replaceState(null, '', `/c/${data.contract.token}`);
+          } catch {}
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         renderSignedCertificate(data.contract);

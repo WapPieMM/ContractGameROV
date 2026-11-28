@@ -1,0 +1,5 @@
+{
+  "name": "RoV Installment E-Contract System",
+  "description": "ระบบออกใบสัญญาซื้อขายและยืนยันตัวตนสำหรับการผ่อนชำระไอดีเกม RoV พร้อมลายเซ็นอิเล็กทรอนิกส์ คาดลายน้ำบัตรประชาชน บันทึก IP Address และเชื่อมต่อฐานข้อมูล Supabase",
+  "requestFramePermissions": []
+}

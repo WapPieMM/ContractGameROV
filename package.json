@@ -3,9 +3,13 @@
   "version": "1.0.0",
   "description": "ระบบออกใบสัญญาซื้อขายและยืนยันตัวตนผ่อนชำระไอดีเกม RoV พร้อมลายเซ็นอิเล็กทรอนิกส์และบันทึก IP Address",
   "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node server.js",
+    "build": "node -c server.js"
   },
   "repository": {
     "type": "git",
@@ -16,11 +20,13 @@
     "contract",
     "installment",
     "e-signature",
-    "game-account"
+    "game-account",
+    "supabase",
+    "google-ai-studio"
   ],
   "type": "commonjs",
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "^2.104.0",
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "html2canvas": "^1.4.1",

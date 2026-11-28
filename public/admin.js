@@ -10,8 +10,20 @@
     showToast
   } = window.ContractRenderer;
 
+  const safeStorage = {
+    get(key) {
+      try { return localStorage.getItem(key) || ''; } catch { return ''; }
+    },
+    set(key, val) {
+      try { localStorage.setItem(key, val); } catch {}
+    },
+    remove(key) {
+      try { localStorage.removeItem(key); } catch {}
+    }
+  };
+
   const state = {
-    token: localStorage.getItem('rov_admin_token') || '',
+    token: safeStorage.get('rov_admin_token'),
     shopName: 'ร้านซื้อขาย-ผ่อนไอดีเกม RoV',
     activeContractDetail: null
   };
@@ -526,7 +538,7 @@
           return;
         }
         state.token = data.token;
-        localStorage.setItem('rov_admin_token', data.token);
+        safeStorage.set('rov_admin_token', data.token);
         document.getElementById('admin-password-input').value = '';
         showWorkspace();
         switchTab('contracts');
@@ -539,7 +551,7 @@
     logoutBtn.addEventListener('click', async () => {
       await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
       state.token = '';
-      localStorage.removeItem('rov_admin_token');
+      safeStorage.remove('rov_admin_token');
       showLogin();
     });
 
