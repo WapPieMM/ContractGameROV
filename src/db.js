@@ -81,7 +81,8 @@ function normalizeContractRow(row) {
     paid_installments: Number(row.paid_installments || 0),
     buyer_age: row.buyer_age !== null && row.buyer_age !== undefined ? Number(row.buyer_age) : null,
     consent_truth: Boolean(row.consent_truth),
-    consent_no_hijack: Boolean(row.consent_no_hijack)
+    consent_no_hijack: Boolean(row.consent_no_hijack),
+    consent_blacklist: Boolean(row.consent_blacklist)
   };
 }
 
@@ -130,7 +131,10 @@ let supabaseSeeded = false;
 
 async function ensureSupabaseSeeded() {
   if (!useSupabase || supabaseSeeded) return;
-  const { data, error } = await supabase.from('settings').select('key, value');
+  const { data, error } = await supabase
+    .from('settings')
+    .select('key, value')
+    .not('key', 'like', 'internal:%');
   if (error) {
     throw new Error(`เชื่อมต่อตาราง Supabase ไม่สำเร็จ กรุณารันไฟล์ supabase/schema.sql ใน SQL Editor ก่อน (${error.message})`);
   }
@@ -148,14 +152,70 @@ async function ensureSupabaseSeeded() {
   supabaseSeeded = true;
 }
 
+async function saveSupabaseContractSidecar(contractId, { id_card_raw_image, consent_blacklist }) {
+  if (!useSupabase || !contractId) return;
+  const rows = [];
+  if (id_card_raw_image) {
+    rows.push({ key: `internal:raw-id:${contractId}`, value: String(id_card_raw_image) });
+  }
+  if (consent_blacklist) {
+    rows.push({ key: `internal:blacklist:${contractId}`, value: '1' });
+  }
+  if (rows.length > 0) {
+    const { error } = await supabase.from('settings').upsert(rows, { onConflict: 'key' });
+    if (error) console.error('[Supabase] Sidecar save error:', error.message);
+  }
+}
+
+async function hydrateSupabaseContractSidecar(row) {
+  if (!useSupabase || !row || !row.id) return row;
+  const needRaw = !row.id_card_raw_image;
+  const needBlacklist = !row.consent_blacklist;
+  if (!needRaw && !needBlacklist) return row;
+
+  const keys = [];
+  if (needRaw) keys.push(`internal:raw-id:${row.id}`);
+  if (needBlacklist) keys.push(`internal:blacklist:${row.id}`);
+
+  const { data, error } = await supabase
+    .from('settings')
+    .select('key, value')
+    .in('key', keys);
+  if (error || !data || !data.length) return row;
+
+  const out = { ...row };
+  for (const item of data) {
+    if (item.key === `internal:raw-id:${row.id}` && item.value) {
+      out.id_card_raw_image = item.value;
+    }
+    if (item.key === `internal:blacklist:${row.id}` && item.value === '1') {
+      out.consent_blacklist = true;
+    }
+  }
+  return out;
+}
+
+async function deleteSupabaseContractSidecar(contractId) {
+  if (!useSupabase || !contractId) return;
+  await supabase
+    .from('settings')
+    .delete()
+    .in('key', [`internal:raw-id:${contractId}`, `internal:blacklist:${contractId}`]);
+}
+
 async function getSettings() {
   if (useSupabase) {
     await ensureSupabaseSeeded();
-    const { data, error } = await supabase.from('settings').select('key, value');
+    const { data, error } = await supabase
+      .from('settings')
+      .select('key, value')
+      .not('key', 'like', 'internal:%');
     if (error) throw new Error(error.message);
     const map = buildDefaultSettings();
     for (const row of data || []) {
-      map[row.key] = row.value;
+      if (!String(row.key).startsWith('internal:')) {
+        map[row.key] = row.value;
+      }
     }
     return map;
   }
@@ -267,7 +327,8 @@ async function getContractById(id) {
       .eq('id', numId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    const hydrated = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
+    return hydrated;
   }
 
   const store = readLocalStore();
@@ -315,6 +376,7 @@ async function createContract(record) {
     id_doc_fullname: record.id_doc_fullname || '',
     verification_date: record.verification_date || '',
     id_card_image: record.id_card_image || '',
+    id_card_raw_image: record.id_card_raw_image || '',
 
     emergency_name: record.emergency_name || '',
     emergency_relation: record.emergency_relation || '',
@@ -326,6 +388,7 @@ async function createContract(record) {
 
     consent_truth: Boolean(record.consent_truth),
     consent_no_hijack: Boolean(record.consent_no_hijack),
+    consent_blacklist: Boolean(record.consent_blacklist),
     signature_image: record.signature_image || '',
     signer_printed_name: record.signer_printed_name || '',
 
@@ -343,13 +406,36 @@ async function createContract(record) {
   };
 
   if (useSupabase) {
-    const { data, error } = await supabase
+    let usedSidecar = false;
+    let { data, error } = await supabase
       .from('contracts')
       .insert(payload)
       .select('*')
       .single();
+    if (error && /id_card_raw_image|consent_blacklist/i.test(error.message || '')) {
+      usedSidecar = true;
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.id_card_raw_image;
+      delete fallbackPayload.consent_blacklist;
+      const retry = await supabase
+        .from('contracts')
+        .insert(fallbackPayload)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    const normalized = normalizeContractRow(data);
+    if (usedSidecar && normalized) {
+      await saveSupabaseContractSidecar(normalized.id, {
+        id_card_raw_image: payload.id_card_raw_image,
+        consent_blacklist: payload.consent_blacklist
+      });
+      if (payload.id_card_raw_image) normalized.id_card_raw_image = payload.id_card_raw_image;
+      if (payload.consent_blacklist) normalized.consent_blacklist = true;
+    }
+    return normalized;
   }
 
   const store = readLocalStore();
@@ -373,6 +459,7 @@ async function updateContractSign(id, updates) {
     id_doc_fullname: updates.id_doc_fullname,
     verification_date: updates.verification_date,
     id_card_image: updates.id_card_image || '',
+    id_card_raw_image: updates.id_card_raw_image || '',
     emergency_name: updates.emergency_name,
     emergency_relation: updates.emergency_relation,
     emergency_phone: updates.emergency_phone,
@@ -381,6 +468,7 @@ async function updateContractSign(id, updates) {
     edu_grade: updates.edu_grade || '',
     consent_truth: true,
     consent_no_hijack: true,
+    consent_blacklist: true,
     signature_image: updates.signature_image,
     signer_printed_name: updates.signer_printed_name,
     signed_ip: updates.signed_ip,
@@ -394,14 +482,38 @@ async function updateContractSign(id, updates) {
   };
 
   if (useSupabase) {
-    const { data, error } = await supabase
+    let usedSidecar = false;
+    let { data, error } = await supabase
       .from('contracts')
       .update(payload)
       .eq('id', numId)
       .select('*')
       .single();
+    if (error && /id_card_raw_image|consent_blacklist/i.test(error.message || '')) {
+      usedSidecar = true;
+      const fallbackPayload = { ...payload };
+      delete fallbackPayload.id_card_raw_image;
+      delete fallbackPayload.consent_blacklist;
+      const retry = await supabase
+        .from('contracts')
+        .update(fallbackPayload)
+        .eq('id', numId)
+        .select('*')
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    const normalized = normalizeContractRow(data);
+    if (usedSidecar && normalized) {
+      await saveSupabaseContractSidecar(normalized.id, {
+        id_card_raw_image: payload.id_card_raw_image,
+        consent_blacklist: payload.consent_blacklist
+      });
+      if (payload.id_card_raw_image) normalized.id_card_raw_image = payload.id_card_raw_image;
+      if (payload.consent_blacklist) normalized.consent_blacklist = true;
+    }
+    return normalized;
   }
 
   const store = readLocalStore();
@@ -427,7 +539,7 @@ async function patchContractAdmin(id, updates) {
       .select('*')
       .single();
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    return hydrateSupabaseContractSidecar(normalizeContractRow(data));
   }
 
   const store = readLocalStore();
@@ -443,6 +555,7 @@ async function deleteContract(id) {
   if (useSupabase) {
     const { error } = await supabase.from('contracts').delete().eq('id', numId);
     if (error) throw new Error(error.message);
+    await deleteSupabaseContractSidecar(numId);
     return;
   }
 
@@ -480,6 +593,7 @@ async function fetchAllContractsLight() {
     .map((c) => {
       const copy = { ...c };
       delete copy.id_card_image;
+      delete copy.id_card_raw_image;
       delete copy.signature_image;
       return normalizeContractRow(copy);
     });

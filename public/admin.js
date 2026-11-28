@@ -258,13 +258,71 @@
         `).join('');
       }
 
+      // Admin-Only ID Card Comparison (Watermarked vs Unwatermarked Raw)
+      const compareSection = document.getElementById('detail-id-compare-section');
+      if (c.id_card_image || c.id_card_raw_image) {
+        const watermarkedBox = c.id_card_image
+          ? `
+            <div class="admin-id-card-box">
+              <div class="admin-id-card-header">
+                <strong style="font-size:0.86rem;">ฉบับคาดลายน้ำ (แสดงบนใบสัญญาลูกค้า)</strong>
+                <a class="btn btn-outline btn-sm" href="${c.id_card_image}" download="${esc(c.contract_no)}-id-watermarked.jpg">ดาวน์โหลด</a>
+              </div>
+              <img src="${c.id_card_image}" alt="รูปบัตรประชาชนคาดลายน้ำ" />
+            </div>
+          `
+          : '';
+
+        const rawBox = c.id_card_raw_image
+          ? `
+            <div class="admin-id-card-box is-raw">
+              <div class="admin-id-card-header">
+                <strong style="font-size:0.86rem;color:var(--brand-navy);">ฉบับไร้ลายน้ำ (เฉพาะหลังบ้านแอดมิน)</strong>
+                <a class="btn btn-primary btn-sm" href="${c.id_card_raw_image}" download="${esc(c.contract_no)}-id-raw.jpg">ดาวน์โหลดไร้ลายน้ำ</a>
+              </div>
+              <img src="${c.id_card_raw_image}" alt="รูปบัตรประชาชนไร้ลายน้ำ" />
+              <div class="field-hint">จัดเก็บเฉพาะหลังบ้านเพื่อให้แอดมินตรวจสอบตัวอักษรหรือเลขบนบัตรได้ชัดเจนโดยไม่ถูกลายน้ำบัง</div>
+            </div>
+          `
+          : `
+            <div class="admin-id-card-box">
+              <div class="admin-id-card-header">
+                <strong style="font-size:0.86rem;color:var(--ink-secondary);">ฉบับไร้ลายน้ำ (เฉพาะหลังบ้านแอดมิน)</strong>
+              </div>
+              <div class="field-hint" style="padding:1.25rem 0.5rem;text-align:center;">
+                สัญญานี้ถูกบันทึกก่อนเปิดใช้งานระบบจัดเก็บรูปไร้ลายน้ำ หรือลูกค้าไม่ได้อัปโหลดรูปเอกสาร
+              </div>
+            </div>
+          `;
+
+        compareSection.innerHTML = `
+          <h3 style="margin:0 0 0.55rem;font-size:0.98rem;">รูปเอกสารยืนยันตัวตน (เปรียบเทียบแบบคาดลายน้ำ / ไร้ลายน้ำ — เฉพาะแอดมิน)</h3>
+          <div class="admin-id-compare-grid">
+            ${watermarkedBox}
+            ${rawBox}
+          </div>
+        `;
+        compareSection.classList.remove('hidden');
+      } else {
+        compareSection.innerHTML = '';
+        compareSection.classList.add('hidden');
+      }
+
       // Contract Preview
       const togglePhoto = document.getElementById('detail-toggle-id-photo');
+      const toggleRawPhoto = document.getElementById('detail-toggle-raw-photo');
+      const rawPhotoLabel = document.getElementById('detail-raw-photo-label');
       const previewEl = document.getElementById('detail-contract-preview');
+
+      toggleRawPhoto.checked = false;
+      rawPhotoLabel.classList.toggle('hidden', !c.id_card_raw_image);
+
       const renderPreview = () => {
-        previewEl.innerHTML = renderContractDocumentHtml(c, state.shopName, togglePhoto.checked);
+        const useRaw = Boolean(c.id_card_raw_image && toggleRawPhoto.checked);
+        previewEl.innerHTML = renderContractDocumentHtml(c, state.shopName, togglePhoto.checked, useRaw);
       };
       togglePhoto.onchange = renderPreview;
+      toggleRawPhoto.onchange = renderPreview;
       renderPreview();
 
       document.getElementById('contract-detail-modal').classList.remove('hidden');
@@ -296,10 +354,12 @@
         });
         state.activeContractDetail.contract = res.contract;
         document.getElementById('detail-modal-status').innerHTML = statusPillHtml(res.contract.status);
+        const useRaw = Boolean(res.contract.id_card_raw_image && document.getElementById('detail-toggle-raw-photo').checked);
         document.getElementById('detail-contract-preview').innerHTML = renderContractDocumentHtml(
           res.contract,
           state.shopName,
-          document.getElementById('detail-toggle-id-photo').checked
+          document.getElementById('detail-toggle-id-photo').checked,
+          useRaw
         );
         showToast('บันทึกสถานะและข้อมูลสัญญาเรียบร้อย');
         loadStatsAndContracts();
@@ -322,15 +382,23 @@
     document.getElementById('btn-detail-export-png').addEventListener('click', async () => {
       if (!state.activeContractDetail) return;
       const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      const useRaw = Boolean(
+        state.activeContractDetail.contract.id_card_raw_image &&
+        document.getElementById('detail-toggle-raw-photo').checked
+      );
       showToast('กำลังสร้างไฟล์รูปภาพ PNG...');
-      await exportContractPng(state.activeContractDetail.contract, state.shopName, includePhoto);
+      await exportContractPng(state.activeContractDetail.contract, state.shopName, includePhoto, useRaw);
     });
 
     document.getElementById('btn-detail-export-pdf').addEventListener('click', async () => {
       if (!state.activeContractDetail) return;
       const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      const useRaw = Boolean(
+        state.activeContractDetail.contract.id_card_raw_image &&
+        document.getElementById('detail-toggle-raw-photo').checked
+      );
       showToast('กำลังสร้างไฟล์เอกสาร PDF...');
-      await exportContractPdf(state.activeContractDetail.contract, state.shopName, includePhoto);
+      await exportContractPdf(state.activeContractDetail.contract, state.shopName, includePhoto, useRaw);
     });
 
     document.getElementById('btn-delete-contract').addEventListener('click', async () => {
@@ -351,44 +419,57 @@
   // --- Create Contract Link Form ---
   function setupCreateContractForm() {
     const totalIn = document.getElementById('create-total-price');
-    const downIn = document.getElementById('create-down-payment');
+    const downPctIn = document.getElementById('create-down-payment-percent');
+    const downCalcEl = document.getElementById('create-down-payment-calc');
     const countIn = document.getElementById('create-installment-count');
     const amountIn = document.getElementById('create-installment-amount');
     const previewEl = document.getElementById('create-calc-preview');
 
-    function recalc() {
+    function computeDownPayment() {
       const total = Math.max(0, Number(totalIn.value || 0));
-      const down = Math.max(0, Number(downIn.value || 0));
+      const pct = Math.min(100, Math.max(0, Number(downPctIn.value || 0)));
+      const down = Math.round(total * pct) / 100;
+      return { total, pct, down };
+    }
+
+    function recalc() {
+      const { total, pct, down } = computeDownPayment();
       const count = Math.max(1, parseInt(countIn.value || 1, 10));
-      const rem = Math.max(0, total - down);
+      const rem = Math.max(0, Math.round((total - down) * 100) / 100);
       const per = Math.ceil((rem / count) * 100) / 100;
       amountIn.value = per;
-      previewEl.textContent = `ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${count} งวด × ฿${fmtMoney(per)})`;
+      downCalcEl.textContent = `คิดเป็น ฿${fmtMoney(down)} บาท`;
+      previewEl.textContent = `เงินดาวน์ ${pct}% (฿${fmtMoney(down)}) • ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${count} งวด × ฿${fmtMoney(per)})`;
     }
 
     totalIn.addEventListener('input', recalc);
-    downIn.addEventListener('input', recalc);
+    downPctIn.addEventListener('input', recalc);
     countIn.addEventListener('input', recalc);
     amountIn.addEventListener('input', () => {
-      const total = Math.max(0, Number(totalIn.value || 0));
-      const down = Math.max(0, Number(downIn.value || 0));
-      const rem = Math.max(0, total - down);
-      previewEl.textContent = `ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${countIn.value || 1} งวด × ฿${fmtMoney(amountIn.value || 0)})`;
+      const { total, pct, down } = computeDownPayment();
+      const rem = Math.max(0, Math.round((total - down) * 100) / 100);
+      downCalcEl.textContent = `คิดเป็น ฿${fmtMoney(down)} บาท`;
+      previewEl.textContent = `เงินดาวน์ ${pct}% (฿${fmtMoney(down)}) • ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${countIn.value || 1} งวด × ฿${fmtMoney(amountIn.value || 0)})`;
     });
+
+    // Run initial calculation immediately on load
+    recalc();
 
     document.getElementById('create-contract-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = document.getElementById('btn-create-contract-submit');
       btn.disabled = true;
       try {
+        const { total, pct, down } = computeDownPayment();
         const res = await apiFetch('/api/admin/contracts', {
           method: 'POST',
           body: JSON.stringify({
             game_name: document.getElementById('create-game-name').value,
             account_code: document.getElementById('create-account-code').value,
             account_details: document.getElementById('create-account-details').value,
-            total_price: totalIn.value,
-            down_payment: downIn.value,
+            total_price: total,
+            down_payment_percent: pct,
+            down_payment: down,
             installment_count: countIn.value,
             installment_amount: amountIn.value,
             payment_schedule: document.getElementById('create-payment-schedule').value,
@@ -406,12 +487,13 @@
           `📄 แบบฟอร์มสัญญาซื้อขายและยืนยันตัวตนผ่อนชำระไอดีเกม (${state.shopName})`,
           `เลขที่สัญญา: ${c.contract_no}`,
           `รายการไอดี: ${c.account_code || c.game_name}`,
-          `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)}`,
+          `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)} (${pct}%)`,
           `ยอดค้างผ่อน: ฿${fmtMoney(c.remaining_balance)} (${c.installment_count} งวด × งวดละ ฿${fmtMoney(c.installment_amount)})`,
+          c.payment_schedule ? `รอบการผ่อนชำระ: ${c.payment_schedule}` : null,
           ``,
           `รบกวนลูกค้ากดลิงก์ด้านล่างเพื่อกรอกข้อมูลยืนยันตัวตน คาดลายน้ำบัตรประชาชน และเซ็นลายมือชื่ออิเล็กทรอนิกส์ครับ:`,
           res.share_url
-        ].join('\n');
+        ].filter((line) => line !== null).join('\n');
 
         document.getElementById('created-chat-template').value = msgTemplate;
         shareBox.classList.remove('hidden');

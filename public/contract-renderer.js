@@ -57,11 +57,17 @@
     }
   }
 
-  function renderContractDocumentHtml(c, shopName, includeIdPhoto = true) {
+  function renderContractDocumentHtml(c, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
     const hasDealInfo = Boolean(c.account_code || Number(c.total_price) > 0 || c.account_details);
     const effectiveIp = c.public_ip && c.public_ip !== c.signed_ip
       ? `${c.signed_ip} (Public: ${c.public_ip})`
       : (c.signed_ip || '-');
+
+    const totalPriceNum = Number(c.total_price || 0);
+    const downPaymentNum = Number(c.down_payment || 0);
+    const downPctLabel = totalPriceNum > 0
+      ? ` (${Number(((downPaymentNum / totalPriceNum) * 100).toFixed(2))}%)`
+      : '';
 
     const dealBlock = hasDealInfo ? `
       <div class="doc-block">
@@ -70,22 +76,27 @@
           <div><span class="doc-kv-label">เกม :</span> <span class="doc-kv-val">${esc(c.game_name || 'RoV (Arena of Valor)')}</span></div>
           <div><span class="doc-kv-label">รหัส/ชื่อรายการไอดี :</span> <span class="doc-kv-val">${esc(c.account_code || '-')}</span></div>
           <div><span class="doc-kv-label">ราคาซื้อขายรวม :</span> <span class="doc-kv-val">฿${fmtMoney(c.total_price)} บาท</span></div>
-          <div><span class="doc-kv-label">เงินดาวน์งวดแรก :</span> <span class="doc-kv-val">฿${fmtMoney(c.down_payment)} บาท</span></div>
+          <div><span class="doc-kv-label">เงินดาวน์งวดแรก :</span> <span class="doc-kv-val">฿${fmtMoney(c.down_payment)} บาท${esc(downPctLabel)}</span></div>
           <div><span class="doc-kv-label">ยอดค้างผ่อนชำระ :</span> <span class="doc-kv-val">฿${fmtMoney(c.remaining_balance)} บาท</span></div>
           <div><span class="doc-kv-label">จำนวนงวด / งวดละ :</span> <span class="doc-kv-val">${esc(c.installment_count || 1)} งวด (งวดละ ฿${fmtMoney(c.installment_amount)} บาท)</span></div>
-          ${c.payment_schedule ? `<div class="doc-kv-full"><span class="doc-kv-label">กำหนดชำระ :</span> <span class="doc-kv-val">${esc(c.payment_schedule)}</span></div>` : ''}
+          ${c.payment_schedule ? `<div class="doc-kv-full"><span class="doc-kv-label">รอบการผ่อนชำระ / วันครบกำหนด :</span> <span class="doc-kv-val">${esc(c.payment_schedule)}</span></div>` : ''}
           ${c.account_details ? `<div class="doc-kv-full"><span class="doc-kv-label">รายละเอียดไอดี :</span> <span class="doc-kv-val">${esc(c.account_details)}</span></div>` : ''}
           ${c.special_terms ? `<div class="doc-kv-full"><span class="doc-kv-label">เงื่อนไขเพิ่มเติม :</span> <span class="doc-kv-val">${esc(c.special_terms)}</span></div>` : ''}
         </div>
       </div>
     ` : '';
 
-    const idPhotoHtml = (includeIdPhoto && c.id_card_image) ? `
+    const activeIdPhoto = (useRawIdPhoto && c.id_card_raw_image) ? c.id_card_raw_image : c.id_card_image;
+    const idPhotoCaption = (useRawIdPhoto && c.id_card_raw_image)
+      ? 'ภาพเอกสารยืนยันตัวตน (ฉบับไร้ลายน้ำ — สำหรับตรวจสอบภายในร้านค้าเท่านั้น)'
+      : 'ภาพเอกสารยืนยันตัวตน (คาดลายน้ำสำหรับทำรายการผ่อนชำระไอดีเกมเท่านั้น)';
+
+    const idPhotoHtml = (includeIdPhoto && activeIdPhoto) ? `
       <div class="doc-id-photo-frame">
-        <div style="font-size:0.78rem;color:#475569;margin-bottom:0.35rem;">ภาพเอกสารยืนยันตัวตน (คาดลายน้ำสำหรับทำรายการผ่อนชำระไอดีเกมเท่านั้น)</div>
-        <img src="${c.id_card_image}" alt="เอกสารยืนยันตัวตน" />
+        <div style="font-size:0.78rem;color:#475569;margin-bottom:0.35rem;">${idPhotoCaption}</div>
+        <img src="${activeIdPhoto}" alt="เอกสารยืนยันตัวตน" />
       </div>
-    ` : (c.id_card_image ? `
+    ` : (activeIdPhoto ? `
       <div style="margin-top:0.4rem;font-size:0.82rem;color:#475569;">* แนบไฟล์รูปเอกสารยืนยันตัวตนในระบบเรียบร้อยแล้ว (ซ่อนรูปในมุมมองนี้)</div>
     ` : '');
 
@@ -156,6 +167,9 @@
           <p class="doc-terms-text">
             • ข้าพเจ้ารับทราบว่าจะไม่ผูกบัญชีเพิ่มเติม เปลี่ยนแปลงข้อมูลเพื่อยึดไอดี หรือกระทำการใด ๆ ที่ขัดต่อเงื่อนไขระหว่างผ่อนชำระ
           </p>
+          <p class="doc-terms-text" style="font-weight:600;color:#991b1b;">
+            • หากทำผิดสัญญา ยินยอมให้ร้านนำข้อมูลดังกล่าวบันทึกในระบบ Blacklist และดำเนินคดีตามกฎหมาย
+          </p>
         </div>
 
         <div class="doc-signature-row">
@@ -180,14 +194,14 @@
     `;
   }
 
-  async function renderToCanvas(contract, shopName, includeIdPhoto) {
+  async function renderToCanvas(contract, shopName, includeIdPhoto, useRawIdPhoto = false) {
     if (document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }
 
     const staging = document.createElement('div');
     staging.className = 'contract-export-staging';
-    staging.innerHTML = renderContractDocumentHtml(contract, shopName, includeIdPhoto);
+    staging.innerHTML = renderContractDocumentHtml(contract, shopName, includeIdPhoto, useRawIdPhoto);
     document.body.appendChild(staging);
 
     // Wait a tick for embedded base64 images to decode
@@ -214,8 +228,8 @@
     }
   }
 
-  async function exportContractPng(contract, shopName, includeIdPhoto = true) {
-    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto);
+  async function exportContractPng(contract, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
+    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto, useRawIdPhoto);
     const dataUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
     link.download = `${contract.contract_no || 'RoV-Contract'}.png`;
@@ -225,8 +239,8 @@
     document.body.removeChild(link);
   }
 
-  async function exportContractPdf(contract, shopName, includeIdPhoto = true) {
-    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto);
+  async function exportContractPdf(contract, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
+    const canvas = await renderToCanvas(contract, shopName, includeIdPhoto, useRawIdPhoto);
     const imgData = canvas.toDataURL('image/jpeg', 0.95);
     const { jsPDF } = global.jspdf;
 

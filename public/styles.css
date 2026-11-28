@@ -563,6 +563,69 @@ textarea.input-control {
   line-height: 1.6;
 }
 
+.consent-item-legal {
+  background: var(--status-crimson-bg);
+  border: 1.5px solid var(--status-crimson-border);
+}
+
+.consent-item-legal:hover {
+  border-color: var(--status-crimson);
+}
+
+.consent-item-legal input[type="checkbox"] {
+  accent-color: var(--status-crimson);
+}
+
+/* Admin ID Card Comparison (Watermarked vs Unwatermarked Raw) */
+.admin-id-compare-section {
+  margin-bottom: 1.5rem;
+}
+
+.admin-id-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.9rem;
+}
+
+.admin-id-card-box {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.admin-id-card-box.is-raw {
+  border-color: var(--brand-navy);
+  background: var(--brand-navy-soft);
+}
+
+.admin-id-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.admin-id-card-box img {
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  background: #0f172a;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-light);
+}
+
+.calc-inline-badge {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--brand-navy);
+}
+
 /* Signature Pad */
 .sig-pad-box {
   border: 1px solid var(--border-strong);

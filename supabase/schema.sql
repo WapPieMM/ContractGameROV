@@ -40,11 +40,12 @@ CREATE TABLE IF NOT EXISTS public.contracts (
   buyer_phone TEXT NOT NULL DEFAULT '',
   buyer_contact_channel TEXT NOT NULL DEFAULT '',
 
-  -- 2. ข้อมูลสำหรับยืนยันตัวตน (เก็บรูปบัตรที่ขีดปิดข้อมูลและคาดลายน้ำแล้ว)
+  -- 2. ข้อมูลสำหรับยืนยันตัวตน (เก็บรูปบัตรที่ขีดปิดข้อมูลและคาดลายน้ำแล้ว + ฉบับไร้ลายน้ำสำหรับหลังบ้าน)
   id_doc_type TEXT NOT NULL DEFAULT 'บัตรประชาชน (ใช้เท่าที่จำเป็น)',
   id_doc_fullname TEXT NOT NULL DEFAULT '',
   verification_date TEXT NOT NULL DEFAULT '',
   id_card_image TEXT NOT NULL DEFAULT '',
+  id_card_raw_image TEXT NOT NULL DEFAULT '',
 
   -- 3. ข้อมูลผู้ติดต่อสำรอง
   emergency_name TEXT NOT NULL DEFAULT '',
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS public.contracts (
   -- 5. คำรับรอง ลายมือชื่ออิเล็กทรอนิกส์ และหลักฐาน IP Address
   consent_truth BOOLEAN NOT NULL DEFAULT FALSE,
   consent_no_hijack BOOLEAN NOT NULL DEFAULT FALSE,
+  consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE,
   signature_image TEXT NOT NULL DEFAULT '',
   signer_printed_name TEXT NOT NULL DEFAULT '',
 
@@ -139,3 +141,11 @@ INSERT INTO public.settings (key, value) VALUES
   ('line_target_id', ''),
   ('line_notify_token', '')
 ON CONFLICT (key) DO NOTHING;
+
+-- 8. อัปเกรดคอลัมน์เพิ่มเติมสำหรับฐานข้อมูลที่เคยสร้างไว้ก่อนหน้า (รันซ้ำได้อย่างปลอดภัย)
+ALTER TABLE public.contracts
+  ADD COLUMN IF NOT EXISTS id_card_raw_image TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE public.contracts
+  ADD COLUMN IF NOT EXISTS consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE;
+

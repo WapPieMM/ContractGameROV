@@ -148,24 +148,31 @@
       document.getElementById('id-doc-fullname').value = val;
     });
 
-    // Walk-in installment auto calculator
+    // Walk-in installment auto calculator (down payment entered as %)
     const wTotal = document.getElementById('walkin-total-price');
-    const wDown = document.getElementById('walkin-down-payment');
+    const wDownPct = document.getElementById('walkin-down-payment-percent');
+    const wDownCalc = document.getElementById('walkin-down-payment-calc');
     const wCount = document.getElementById('walkin-installment-count');
     const wAmount = document.getElementById('walkin-installment-amount');
 
     function recalcWalkin() {
       const total = Math.max(0, Number(wTotal.value || 0));
-      const down = Math.max(0, Number(wDown.value || 0));
+      const pct = Math.min(100, Math.max(0, Number(wDownPct.value || 0)));
+      const down = Math.round(total * pct) / 100;
       const count = Math.max(1, parseInt(wCount.value || 1, 10));
-      const rem = Math.max(0, total - down);
+      const rem = Math.max(0, Math.round((total - down) * 100) / 100);
+      if (wDownCalc) {
+        wDownCalc.textContent = `= ฿${fmtMoney(down)} บาท`;
+      }
       if (total > 0) {
         wAmount.value = Math.ceil((rem / count) * 100) / 100;
+      } else {
+        wAmount.value = '';
       }
     }
 
     wTotal.addEventListener('input', recalcWalkin);
-    wDown.addEventListener('input', recalcWalkin);
+    wDownPct.addEventListener('input', recalcWalkin);
     wCount.addEventListener('input', recalcWalkin);
   }
 
@@ -224,71 +231,74 @@
       reader.readAsDataURL(file);
     }
 
-    function renderIdCanvas() {
+    function drawIdToContext(targetCtx, w, h, includeWatermark) {
       if (!state.idBaseImage) return;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(state.idBaseImage, 0, 0, w, h);
+      targetCtx.clearRect(0, 0, w, h);
+      targetCtx.drawImage(state.idBaseImage, 0, 0, w, h);
 
       // 1. Draw Redaction Strokes
       const allStrokes = state.currentRedactStroke
         ? [...state.redactStrokes, state.currentRedactStroke]
         : state.redactStrokes;
 
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#0f172a';
-      ctx.fillStyle = '#0f172a';
+      targetCtx.save();
+      targetCtx.lineCap = 'round';
+      targetCtx.lineJoin = 'round';
+      targetCtx.strokeStyle = '#0f172a';
+      targetCtx.fillStyle = '#0f172a';
 
       for (const stroke of allStrokes) {
         if (!stroke.points.length) continue;
-        ctx.lineWidth = stroke.size;
-        ctx.beginPath();
+        targetCtx.lineWidth = stroke.size;
+        targetCtx.beginPath();
         if (stroke.points.length === 1) {
-          ctx.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2);
-          ctx.fill();
+          targetCtx.arc(stroke.points[0].x, stroke.points[0].y, stroke.size / 2, 0, Math.PI * 2);
+          targetCtx.fill();
         } else {
-          ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+          targetCtx.moveTo(stroke.points[0].x, stroke.points[0].y);
           for (let i = 1; i < stroke.points.length; i++) {
-            ctx.lineTo(stroke.points[i].x, stroke.points[i].y);
+            targetCtx.lineTo(stroke.points[i].x, stroke.points[i].y);
           }
-          ctx.stroke();
+          targetCtx.stroke();
         }
       }
-      ctx.restore();
+      targetCtx.restore();
 
-      // 2. Draw Repeating Security Watermark Overlay
-      if (toggleWatermark.checked) {
-        ctx.save();
+      // 2. Draw Subtle, Non-Obstructive Security Watermark Overlay
+      if (includeWatermark) {
+        targetCtx.save();
         const dateLabel = fmtThaiDate(todayIsoDate());
         const line1 = state.watermarkText || 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV เท่านั้น';
         const line2 = `${state.shopName} • วันที่ ${dateLabel} • ห้ามนำไปใช้ทำธุรกรรมอื่น`;
 
-        const fontSize = Math.max(14, Math.round(w * 0.025));
-        ctx.font = `700 ${fontSize}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.translate(w / 2, h / 2);
-        ctx.rotate((-22 * Math.PI) / 180);
+        const fontSize = Math.max(12, Math.round(w * 0.022));
+        targetCtx.font = `600 ${fontSize}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
+        targetCtx.textAlign = 'center';
+        targetCtx.translate(w / 2, h / 2);
+        targetCtx.rotate((-22 * Math.PI) / 180);
 
-        const stepY = Math.max(90, Math.round(h * 0.24));
+        const stepY = Math.max(115, Math.round(h * 0.30));
         for (let y = -h; y <= h; y += stepY) {
-          // Subtle white outline + authoritative navy/crimson stamp ink
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-          ctx.fillStyle = 'rgba(185, 28, 28, 0.36)';
+          // Faint translucent watermark so underlying ID details remain readable
+          targetCtx.lineWidth = 1.5;
+          targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          targetCtx.fillStyle = 'rgba(185, 28, 28, 0.16)';
 
-          ctx.strokeText(line1, 0, y);
-          ctx.fillText(line1, 0, y);
+          targetCtx.strokeText(line1, 0, y);
+          targetCtx.fillText(line1, 0, y);
 
-          ctx.font = `600 ${Math.max(12, fontSize - 2)}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
-          ctx.strokeText(line2, 0, y + fontSize + 6);
-          ctx.fillText(line2, 0, y + fontSize + 6);
-          ctx.font = `700 ${fontSize}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
+          targetCtx.font = `500 ${Math.max(11, fontSize - 2)}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
+          targetCtx.strokeText(line2, 0, y + fontSize + 6);
+          targetCtx.fillText(line2, 0, y + fontSize + 6);
+          targetCtx.font = `600 ${fontSize}px "Sarabun", "IBM Plex Sans Thai", sans-serif`;
         }
-        ctx.restore();
+        targetCtx.restore();
       }
+    }
+
+    function renderIdCanvas() {
+      if (!state.idBaseImage) return;
+      drawIdToContext(ctx, canvas.width, canvas.height, toggleWatermark.checked);
     }
 
     function getCanvasCoords(ev) {
@@ -356,6 +366,16 @@
       if (!state.hasIdImage || !state.idBaseImage) return '';
       renderIdCanvas();
       return canvas.toDataURL('image/jpeg', 0.85);
+    };
+
+    state.exportIdCardRawDataUrl = function () {
+      if (!state.hasIdImage || !state.idBaseImage) return '';
+      const off = document.createElement('canvas');
+      off.width = canvas.width;
+      off.height = canvas.height;
+      const offCtx = off.getContext('2d');
+      drawIdToContext(offCtx, off.width, off.height, false);
+      return off.toDataURL('image/jpeg', 0.85);
     };
   }
 
@@ -567,8 +587,12 @@
 
       const consentTruth = document.getElementById('consent-truth').checked;
       const consentNoHijack = document.getElementById('consent-no-hijack').checked;
+      const consentBlacklist = document.getElementById('consent-blacklist').checked;
       if (!consentTruth || !consentNoHijack) {
         return showError('กรุณาติ๊กยอมรับคำรับรองจากผู้ซื้อทั้ง 2 ข้อในส่วนที่ 5');
+      }
+      if (!consentBlacklist) {
+        return showError('กรุณากดยืนยันข้อตกลงกรณีผิดสัญญา (ยินยอมบันทึก Blacklist และดำเนินคดีตามกฎหมาย) ด้านล่างสุดก่อนลงนาม');
       }
 
       const payload = {
@@ -583,6 +607,7 @@
         id_doc_fullname: document.getElementById('id-doc-fullname').value.trim(),
         verification_date: document.getElementById('verification-date').value,
         id_card_image: state.exportIdCardDataUrl(),
+        id_card_raw_image: state.exportIdCardRawDataUrl(),
 
         emergency_name: document.getElementById('emergency-name').value.trim(),
         emergency_relation: document.getElementById('emergency-relation').value,
@@ -594,16 +619,20 @@
 
         consent_truth: consentTruth,
         consent_no_hijack: consentNoHijack,
+        consent_blacklist: consentBlacklist,
         signature_image: state.exportSignatureDataUrl(),
         signer_printed_name: document.getElementById('signer-printed-name').value.trim(),
         client_public_ip: state.clientPublicIp
       };
 
       if (state.mode === 'walkin') {
+        const wTotal = Math.max(0, Number(document.getElementById('walkin-total-price').value || 0));
+        const wPct = Math.min(100, Math.max(0, Number(document.getElementById('walkin-down-payment-percent').value || 0)));
         payload.account_code = document.getElementById('walkin-account-code').value.trim();
         payload.payment_schedule = document.getElementById('walkin-schedule').value.trim();
-        payload.total_price = document.getElementById('walkin-total-price').value;
-        payload.down_payment = document.getElementById('walkin-down-payment').value;
+        payload.total_price = wTotal;
+        payload.down_payment_percent = wPct;
+        payload.down_payment = Math.round(wTotal * wPct) / 100;
         payload.installment_count = document.getElementById('walkin-installment-count').value;
         payload.installment_amount = document.getElementById('walkin-installment-amount').value;
       }
@@ -710,13 +739,18 @@
     document.getElementById('locked-deal-title').textContent = c.account_code
       ? `${c.game_name || 'RoV'} — ${c.account_code}`
       : (c.game_name || 'รายการผ่อนชำระไอดีเกม RoV');
+    const totalPriceNum = Number(c.total_price || 0);
+    const downPaymentNum = Number(c.down_payment || 0);
+    const downPctStr = totalPriceNum > 0
+      ? ` (${Number(((downPaymentNum / totalPriceNum) * 100).toFixed(2))}%)`
+      : '';
     document.getElementById('locked-total-price').textContent = `฿${fmtMoney(c.total_price)}`;
-    document.getElementById('locked-down-payment').textContent = `฿${fmtMoney(c.down_payment)}`;
+    document.getElementById('locked-down-payment').textContent = `฿${fmtMoney(c.down_payment)}${downPctStr}`;
     document.getElementById('locked-remaining').textContent = `฿${fmtMoney(c.remaining_balance)}`;
     document.getElementById('locked-installments').textContent = `${c.installment_count || 1} งวด × ฿${fmtMoney(c.installment_amount)}`;
 
     const extraParts = [];
-    if (c.payment_schedule) extraParts.push(`<div><strong>กำหนดชำระ:</strong> ${esc(c.payment_schedule)}</div>`);
+    if (c.payment_schedule) extraParts.push(`<div><strong>รอบการผ่อนชำระ / วันครบกำหนด:</strong> ${esc(c.payment_schedule)}</div>`);
     if (c.account_details) extraParts.push(`<div><strong>รายละเอียดไอดี:</strong> ${esc(c.account_details)}</div>`);
     if (c.special_terms) extraParts.push(`<div><strong>เงื่อนไขเพิ่มเติม:</strong> ${esc(c.special_terms)}</div>`);
     document.getElementById('locked-extra-details').innerHTML = extraParts.join('');

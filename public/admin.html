@@ -166,8 +166,9 @@
                 <input type="number" id="create-total-price" class="input-control" min="0" step="1" value="3000" required />
               </div>
               <div class="field-group col-3">
-                <label class="field-label" for="create-down-payment">เงินดาวน์งวดแรก (บาท)</label>
-                <input type="number" id="create-down-payment" class="input-control" min="0" step="1" value="1000" />
+                <label class="field-label" for="create-down-payment-percent">เงินดาวน์ (%)</label>
+                <input type="number" id="create-down-payment-percent" class="input-control" min="0" max="100" step="any" value="30" />
+                <span class="calc-inline-badge" id="create-down-payment-calc">คิดเป็น ฿900 บาท</span>
               </div>
               <div class="field-group col-3">
                 <label class="field-label" for="create-installment-count">จำนวนงวดที่ผ่อน (งวด)</label>
@@ -175,12 +176,15 @@
               </div>
               <div class="field-group col-3">
                 <label class="field-label" for="create-installment-amount">ยอดผ่อนต่องวด (บาท)</label>
-                <input type="number" id="create-installment-amount" class="input-control" min="0" step="0.01" value="500" />
+                <input type="number" id="create-installment-amount" class="input-control" min="0" step="0.01" value="525" />
               </div>
 
               <div class="field-group col-6">
-                <label class="field-label" for="create-payment-schedule">กำหนดรอบชำระเงิน</label>
-                <input type="text" id="create-payment-schedule" class="input-control" placeholder="เช่น ผ่อนชำระทุกวันที่ 1 และ 16 ของเดือน" />
+                <label class="field-label" for="create-payment-schedule">รอบการผ่อนชำระ / วันครบกำหนด <span class="req-star">*</span></label>
+                <select id="create-payment-schedule" class="input-control" required>
+                  <option value="ชำระทุกสัปดาห์">ชำระทุกสัปดาห์</option>
+                  <option value="วันเว้นวัน">วันเว้นวัน</option>
+                </select>
               </div>
               <div class="field-group col-6">
                 <label class="field-label" for="create-special-terms">เงื่อนไขเพิ่มเติมเฉพาะรายการนี้</label>
@@ -194,7 +198,7 @@
             </div>
 
             <div style="margin-top:1.35rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
-              <div class="field-hint" id="create-calc-preview">ยอดค้างผ่อนคงเหลือ: ฿2,000 (4 งวด × ฿500)</div>
+              <div class="field-hint" id="create-calc-preview">เงินดาวน์ 30% (฿900) • ยอดค้างผ่อนคงเหลือ: ฿2,100 (4 งวด × ฿525)</div>
               <button type="submit" class="btn btn-primary btn-lg" id="btn-create-contract-submit">
                 สร้างลิงก์ใบสัญญาสำหรับส่งให้ลูกค้า
               </button>
@@ -388,14 +392,23 @@
           </div>
         </div>
 
+        <!-- Admin-Only ID Card Comparison (Watermarked vs Unwatermarked) -->
+        <div id="detail-id-compare-section" class="admin-id-compare-section hidden"></div>
+
         <!-- Full Contract Sheet Preview -->
         <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.5rem;">
             <h3 style="margin:0;font-size:0.98rem;">ตัวอย่างเอกสารใบสัญญาฉบับเต็ม</h3>
-            <label style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.4rem;cursor:pointer;">
-              <input type="checkbox" id="detail-toggle-id-photo" checked />
-              แสดงรูปบัตรประชาชนในใบสัญญา
-            </label>
+            <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+              <label style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.4rem;cursor:pointer;">
+                <input type="checkbox" id="detail-toggle-id-photo" checked />
+                แสดงรูปบัตรประชาชนในใบสัญญา
+              </label>
+              <label id="detail-raw-photo-label" class="hidden" style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.4rem;cursor:pointer;color:var(--brand-navy);font-weight:600;">
+                <input type="checkbox" id="detail-toggle-raw-photo" />
+                ใช้รูปไร้ลายน้ำในใบสัญญา (เฉพาะแอดมิน)
+              </label>
+            </div>
           </div>
           <div id="detail-contract-preview"></div>
         </div>

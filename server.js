@@ -35,8 +35,8 @@ const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
 app.set('trust proxy', true);
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
 // Static assets (including /vendor/html2canvas.min.js and /vendor/jspdf.umd.min.js in public/vendor)
 app.use(express.static(path.join(__dirname, 'public')));
@@ -193,6 +193,7 @@ function computeDocumentHash(data) {
     signed_ip: data.signed_ip,
     public_ip: data.public_ip,
     signed_at: data.signed_at,
+    consent_blacklist: Boolean(data.consent_blacklist),
     signature_len: (data.signature_image || '').length
   });
   return crypto.createHash('sha256').update(canonical).digest('hex');
@@ -230,12 +231,20 @@ function validateCustomerPayload(body) {
     return 'กรุณากดยอมรับคำรับรองและเงื่อนไขการผ่อนชำระทั้ง 2 ข้อก่อนลงนาม';
   }
 
+  if (!body.consent_blacklist) {
+    return 'กรุณากดยืนยันข้อตกลงกรณีผิดสัญญา (ยินยอมบันทึก Blacklist และดำเนินคดีตามกฎหมาย) ด้านล่างสุดก่อนลงนาม';
+  }
+
   if (!String(body.signature_image).startsWith('data:image/')) {
     return 'รูปแบบลายมือชื่อไม่ถูกต้อง กรุณาเซ็นชื่อใหม่อีกครั้ง';
   }
 
   if (body.id_card_image && !String(body.id_card_image).startsWith('data:image/')) {
     return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนไม่ถูกต้อง';
+  }
+
+  if (body.id_card_raw_image && !String(body.id_card_raw_image).startsWith('data:image/')) {
+    return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนต้นฉบับไม่ถูกต้อง';
   }
 
   return null;
@@ -320,6 +329,7 @@ app.get('/api/public/contracts/:token', async (req, res) => {
     const settings = await getSettings();
     const safeContract = { ...contract };
     delete safeContract.admin_notes;
+    delete safeContract.id_card_raw_image;
 
     res.json({
       contract: safeContract,
@@ -371,12 +381,16 @@ app.post('/api/public/contracts/:token/sign', async (req, res) => {
       id_doc_fullname: String(req.body.id_doc_fullname).trim(),
       verification_date: String(req.body.verification_date).trim(),
       id_card_image: String(req.body.id_card_image || ''),
+      id_card_raw_image: String(req.body.id_card_raw_image || ''),
       emergency_name: String(req.body.emergency_name).trim(),
       emergency_relation: String(req.body.emergency_relation).trim(),
       emergency_phone: String(req.body.emergency_phone).trim(),
       emergency_aware: String(req.body.emergency_aware).trim(),
       edu_school: String(req.body.edu_school || '').trim(),
       edu_grade: String(req.body.edu_grade || '').trim(),
+      consent_truth: true,
+      consent_no_hijack: true,
+      consent_blacklist: true,
       signature_image: String(req.body.signature_image),
       signer_printed_name: String(req.body.signer_printed_name).trim(),
       signed_ip: effectiveSignedIp,
@@ -407,6 +421,7 @@ app.post('/api/public/contracts/:token/sign', async (req, res) => {
 
     const safeContract = { ...signedContract };
     delete safeContract.admin_notes;
+    delete safeContract.id_card_raw_image;
     res.json({ ok: true, contract: safeContract });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -431,8 +446,11 @@ app.post('/api/public/contracts/walkin', async (req, res) => {
     const nowIso = new Date().toISOString();
 
     const totalPrice = Math.max(0, Number(req.body.total_price || 0));
-    const downPayment = Math.max(0, Number(req.body.down_payment || 0));
-    const remainingBalance = Math.max(0, totalPrice - downPayment);
+    const downPayment =
+      req.body.down_payment_percent !== undefined && req.body.down_payment_percent !== ''
+        ? Math.round(totalPrice * Math.min(100, Math.max(0, Number(req.body.down_payment_percent || 0)))) / 100
+        : Math.max(0, Number(req.body.down_payment || 0));
+    const remainingBalance = Math.max(0, Math.round((totalPrice - downPayment) * 100) / 100);
     const installmentCount = Math.max(1, parseInt(req.body.installment_count || 1, 10));
     const installmentAmount = req.body.installment_amount
       ? Math.max(0, Number(req.body.installment_amount))
@@ -470,6 +488,7 @@ app.post('/api/public/contracts/walkin', async (req, res) => {
       id_doc_fullname: String(req.body.id_doc_fullname).trim(),
       verification_date: String(req.body.verification_date).trim(),
       id_card_image: String(req.body.id_card_image || ''),
+      id_card_raw_image: String(req.body.id_card_raw_image || ''),
 
       emergency_name: String(req.body.emergency_name).trim(),
       emergency_relation: String(req.body.emergency_relation).trim(),
@@ -481,6 +500,7 @@ app.post('/api/public/contracts/walkin', async (req, res) => {
 
       consent_truth: true,
       consent_no_hijack: true,
+      consent_blacklist: true,
       signature_image: String(req.body.signature_image),
       signer_printed_name: String(req.body.signer_printed_name).trim(),
 
@@ -514,6 +534,7 @@ app.post('/api/public/contracts/walkin', async (req, res) => {
 
     const safeContract = { ...signedContract };
     delete safeContract.admin_notes;
+    delete safeContract.id_card_raw_image;
     res.json({ ok: true, contract: safeContract });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -625,8 +646,11 @@ app.get('/api/admin/contracts', requireAdmin, async (req, res) => {
 app.post('/api/admin/contracts', requireAdmin, async (req, res) => {
   try {
     const totalPrice = Math.max(0, Number(req.body.total_price || 0));
-    const downPayment = Math.max(0, Number(req.body.down_payment || 0));
-    const remainingBalance = Math.max(0, totalPrice - downPayment);
+    const downPayment =
+      req.body.down_payment_percent !== undefined && req.body.down_payment_percent !== ''
+        ? Math.round(totalPrice * Math.min(100, Math.max(0, Number(req.body.down_payment_percent || 0)))) / 100
+        : Math.max(0, Number(req.body.down_payment || 0));
+    const remainingBalance = Math.max(0, Math.round((totalPrice - downPayment) * 100) / 100);
     const installmentCount = Math.max(1, parseInt(req.body.installment_count || 1, 10));
     const installmentAmount =
       req.body.installment_amount !== undefined && req.body.installment_amount !== ''
