@@ -180,21 +180,33 @@
               <input type="text" id="buyer-nickname" class="input-control" placeholder="ระบุชื่อเล่น" required />
             </div>
 
+            <div class="field-group col-8">
+              <label class="field-label" for="buyer-dob-day">วัน / เดือน / ปีเกิด (เลือก พ.ศ. ได้เลย) <span class="req-star">*</span></label>
+              <div class="dob-select-grid">
+                <select id="buyer-dob-day" class="input-control" aria-label="วันเกิด" required>
+                  <option value="">วัน</option>
+                </select>
+                <select id="buyer-dob-month" class="input-control" aria-label="เดือนเกิด" required>
+                  <option value="">เดือน</option>
+                </select>
+                <select id="buyer-dob-year" class="input-control" aria-label="ปีเกิด พ.ศ." required>
+                  <option value="">ปีเกิด (พ.ศ.)</option>
+                </select>
+              </div>
+              <input type="hidden" id="buyer-dob" />
+            </div>
             <div class="field-group col-4">
-              <label class="field-label" for="buyer-dob">วัน/เดือน/ปีเกิด (ค.ศ.) <span class="req-star">*</span></label>
-              <input type="date" id="buyer-dob" class="input-control" required />
-            </div>
-            <div class="field-group col-3">
               <label class="field-label" for="buyer-age">อายุ (ปี) <span class="req-star">*</span></label>
-              <input type="number" id="buyer-age" class="input-control" min="7" max="100" placeholder="อายุ" required />
+              <input type="number" id="buyer-age" class="input-control" min="7" max="100" placeholder="คำนวณอัตโนมัติ" required />
             </div>
-            <div class="field-group col-5">
+
+            <div class="field-group col-12">
               <label class="field-label" for="buyer-phone">เบอร์โทรศัพท์ <span class="req-star">*</span></label>
               <input type="tel" id="buyer-phone" class="input-control" placeholder="08X-XXX-XXXX" required />
             </div>
 
-            <div class="field-group col-12" style="margin-top:0.25rem;margin-bottom:-0.25rem;">
-              <div class="field-label" style="margin-bottom:0.1rem;">ช่องทางการติดต่อโซเชียล <span class="req-star">*</span> <span class="field-hint" style="font-weight:400;">(ระบุอย่างน้อย 1 ช่องทางที่ใช้ติดต่อกับทางร้าน ช่องที่ไม่มีเว้นว่างได้)</span></div>
+            <div class="field-group col-12" style="margin-top:0.25rem;">
+              <div class="field-label" style="margin-bottom:0;">ช่องทางการติดต่อโซเชียล <span class="req-star">*</span> <span class="field-hint" style="font-weight:400;">(ระบุอย่างน้อย 1 ช่องทางที่ใช้ติดต่อกับทางร้าน ช่องที่ไม่มีเว้นว่างได้)</span></div>
             </div>
 
             <div class="field-group col-6">

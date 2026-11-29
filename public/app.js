@@ -66,7 +66,8 @@
   const DRAFT_FIELD_IDS = [
     'walkin-account-code', 'walkin-schedule', 'walkin-total-price',
     'walkin-down-payment-percent', 'walkin-installment-count', 'walkin-installment-amount',
-    'buyer-fullname', 'buyer-nickname', 'buyer-dob', 'buyer-age',
+    'buyer-fullname', 'buyer-nickname', 'buyer-dob',
+    'buyer-dob-day', 'buyer-dob-month', 'buyer-dob-year', 'buyer-age',
     'buyer-phone', 'contact-facebook', 'contact-line', 'contact-instagram', 'contact-x',
     'id-doc-type', 'id-doc-fullname',
     'bank-name', 'bank-account-no', 'bank-account-name',
@@ -122,6 +123,9 @@
             }
           }
         }
+      }
+      if (state.syncDobSelectsFromHidden) {
+        state.syncDobSelectsFromHidden();
       }
       if (restoredCount > 0) {
         const pill = document.getElementById('draft-restored-pill');
@@ -217,8 +221,43 @@
     signedDateDisplay.value = fmtThaiDate(today);
 
     const dobInput = document.getElementById('buyer-dob');
+    const dobDaySel = document.getElementById('buyer-dob-day');
+    const dobMonthSel = document.getElementById('buyer-dob-month');
+    const dobYearSel = document.getElementById('buyer-dob-year');
     const ageInput = document.getElementById('buyer-age');
     const minorWarn = document.getElementById('minor-age-warning');
+
+    const THAI_MONTHS = [
+      'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+      'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+    ];
+
+    if (dobDaySel && dobDaySel.options.length <= 1) {
+      for (let d = 1; d <= 31; d++) {
+        const opt = document.createElement('option');
+        opt.value = String(d).padStart(2, '0');
+        opt.textContent = `วันที่ ${d}`;
+        dobDaySel.appendChild(opt);
+      }
+    }
+    if (dobMonthSel && dobMonthSel.options.length <= 1) {
+      THAI_MONTHS.forEach((mName, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx + 1).padStart(2, '0');
+        opt.textContent = mName;
+        dobMonthSel.appendChild(opt);
+      });
+    }
+    if (dobYearSel && dobYearSel.options.length <= 1) {
+      let curYear = new Date().getFullYear();
+      if (curYear > 2400) curYear -= 543;
+      for (let y = curYear - 7; y >= curYear - 90; y--) {
+        const opt = document.createElement('option');
+        opt.value = String(y);
+        opt.textContent = `พ.ศ. ${y + 543} (${y})`;
+        dobYearSel.appendChild(opt);
+      }
+    }
 
     function checkMinorWarning() {
       if (state.contractType === 'data_lock') {
@@ -241,12 +280,13 @@
       const mo = parseInt(parts[1], 10) - 1;
       const da = parseInt(parts[2], 10);
       if (!Number.isFinite(y)) return;
-      // Gracefully convert Buddhist Era (พ.ศ.) if user typed e.g. 2548
       if (y > 2400) y -= 543;
       const dob = new Date(y, mo, da);
+      let nowYear = new Date().getFullYear();
+      if (nowYear > 2400) nowYear -= 543;
       const now = new Date();
       if (!isNaN(dob.getTime())) {
-        let age = now.getFullYear() - dob.getFullYear();
+        let age = nowYear - dob.getFullYear();
         const m = now.getMonth() - dob.getMonth();
         if (m < 0 || (m === 0 && now.getDate() < dob.getDate())) {
           age--;
@@ -258,6 +298,57 @@
       }
     }
 
+    function updateValidDaysInMonth() {
+      if (!dobDaySel) return;
+      const y = parseInt(dobYearSel && dobYearSel.value ? dobYearSel.value : '2000', 10);
+      const m = parseInt(dobMonthSel && dobMonthSel.value ? dobMonthSel.value : '1', 10);
+      const maxDay = new Date(y, m, 0).getDate();
+      for (let i = 1; i < dobDaySel.options.length; i++) {
+        const optDay = parseInt(dobDaySel.options[i].value, 10);
+        dobDaySel.options[i].disabled = optDay > maxDay;
+      }
+      if (dobDaySel.value && parseInt(dobDaySel.value, 10) > maxDay) {
+        dobDaySel.value = String(maxDay).padStart(2, '0');
+      }
+    }
+
+    function syncHiddenDobFromSelects() {
+      if (!dobDaySel || !dobMonthSel || !dobYearSel) return;
+      updateValidDaysInMonth();
+      const d = dobDaySel.value;
+      const m = dobMonthSel.value;
+      const y = dobYearSel.value;
+      if (d && m && y) {
+        dobInput.value = `${y}-${m}-${d}`;
+        syncAgeFromDob();
+      } else {
+        dobInput.value = '';
+      }
+    }
+
+    function syncDobSelectsFromHidden() {
+      if (!dobDaySel || !dobMonthSel || !dobYearSel) return;
+      if (dobInput.value && (!dobDaySel.value || !dobMonthSel.value || !dobYearSel.value)) {
+        const parts = dobInput.value.split('-');
+        if (parts.length === 3) {
+          let y = parseInt(parts[0], 10);
+          if (y > 2400) y -= 543;
+          dobYearSel.value = String(y);
+          dobMonthSel.value = String(parseInt(parts[1], 10)).padStart(2, '0');
+          updateValidDaysInMonth();
+          dobDaySel.value = String(parseInt(parts[2], 10)).padStart(2, '0');
+        }
+      }
+      syncHiddenDobFromSelects();
+    }
+
+    state.syncDobSelectsFromHidden = syncDobSelectsFromHidden;
+
+    if (dobDaySel && dobMonthSel && dobYearSel) {
+      dobDaySel.addEventListener('change', syncHiddenDobFromSelects);
+      dobMonthSel.addEventListener('change', syncHiddenDobFromSelects);
+      dobYearSel.addEventListener('change', syncHiddenDobFromSelects);
+    }
     dobInput.addEventListener('change', syncAgeFromDob);
     dobInput.addEventListener('input', syncAgeFromDob);
     ageInput.addEventListener('input', checkMinorWarning);
@@ -397,6 +488,8 @@
       clearDraftBtn.addEventListener('click', () => {
         clearFormDraft();
         form.reset();
+        dobInput.value = '';
+        minorWarn.classList.add('hidden');
         verifInput.value = today;
         signedDateDisplay.value = fmtThaiDate(today);
         recalcWalkin();
@@ -893,6 +986,9 @@
       ev.preventDefault();
       errBox.classList.add('hidden');
 
+      if (state.syncDobSelectsFromHidden) {
+        state.syncDobSelectsFromHidden();
+      }
       const isDataLock = state.contractType === 'data_lock';
       const buyerFullnameVal = document.getElementById('buyer-fullname').value.trim();
       const buyerNicknameVal = document.getElementById('buyer-nickname').value.trim();
@@ -900,7 +996,11 @@
       const buyerAgeVal = document.getElementById('buyer-age').value;
       const buyerPhoneDigits = document.getElementById('buyer-phone').value.replace(/\D+/g, '');
 
-      if (!buyerFullnameVal || !buyerNicknameVal || !buyerDobVal || !buyerAgeVal) {
+      if (!buyerDobVal) {
+        return showError('กรุณาเลือก วัน / เดือน / ปีเกิด ในส่วนที่ 1 ให้ครบทั้ง 3 ช่อง');
+      }
+
+      if (!buyerFullnameVal || !buyerNicknameVal || !buyerAgeVal) {
         return showError('กรุณากรอกข้อมูลส่วนที่ 1 (ชื่อ-นามสกุลจริง, ชื่อเล่น, วันเกิด และอายุ) ให้ครบถ้วน');
       }
 
@@ -1228,6 +1328,7 @@
       : (c.game_name || 'รายการซื้อขายไอดีเกม');
 
     const metricsGrid = document.getElementById('locked-metrics-grid');
+    metricsGrid.classList.toggle('is-datalock', isDataLock);
     if (isDataLock) {
       metricsGrid.innerHTML = `
         <div class="deal-metric">
@@ -1238,7 +1339,7 @@
           <span class="deal-metric-label">เงื่อนไขคุ้มครองไอดี</span>
           <span class="deal-metric-value" style="font-size:0.94rem;">ห้ามเปลี่ยน / ผูกข้อมูลเพิ่ม</span>
         </div>
-        <div class="deal-metric" style="grid-column:span 2;">
+        <div class="deal-metric">
           <span class="deal-metric-label">วันสิ้นสุดสัญญา (วันที่เปลี่ยนข้อมูลได้)</span>
           <span class="deal-metric-value" style="color:var(--pink-700);">${esc(fmtThaiDate(c.data_change_date))}</span>
         </div>

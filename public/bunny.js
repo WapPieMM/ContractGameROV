@@ -242,11 +242,8 @@
 
   /* ---------- 3D tilt ---------- */
   const TILT_TARGETS = [
-    ['.deal-summary-card', 5],
-    ['.stat-box', 5],
-    ['.export-action-bar', 2.5],
-    ['#admin-login-view', 4],
-    ['#signed-document-container .contract-doc-sheet', 2]
+    ['.stat-box', 4],
+    ['#admin-login-view', 3]
   ];
 
   function bindTilt(el, max) {
