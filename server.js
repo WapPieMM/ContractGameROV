@@ -294,32 +294,54 @@ async function requireAdmin(req, res, next) {
 }
 
 function computeDocumentHash(data) {
-  const canonical = JSON.stringify({
-    contract_no: data.contract_no,
-    game_name: data.game_name,
-    account_code: data.account_code,
-    total_price: Number(data.total_price || 0),
-    down_payment: Number(data.down_payment || 0),
-    remaining_balance: Number(data.remaining_balance || 0),
-    installment_count: Number(data.installment_count || 1),
-    installment_amount: Number(data.installment_amount || 0),
-    buyer_fullname: data.buyer_fullname,
-    buyer_dob: data.buyer_dob,
-    buyer_phone: data.buyer_phone,
-    id_doc_fullname: data.id_doc_fullname,
-    bank_name: data.bank_name || '',
-    bank_account_no: data.bank_account_no || '',
-    bank_account_name: data.bank_account_name || '',
-    emergency_name: data.emergency_name,
-    emergency_phone: data.emergency_phone,
-    signer_printed_name: data.signer_printed_name,
-    signed_ip: data.signed_ip,
-    public_ip: data.public_ip,
-    signed_at: data.signed_at,
-    consent_blacklist: Boolean(data.consent_blacklist),
-    signature_len: (data.signature_image || '').length
-  });
-  return crypto.createHash('sha256').update(canonical).digest('hex');
+  const isDataLock = data.contract_type === 'data_lock';
+  const basePayload = isDataLock
+    ? {
+        contract_no: data.contract_no,
+        contract_type: 'data_lock',
+        game_name: data.game_name,
+        account_code: data.account_code,
+        total_price: Number(data.total_price || 0),
+        data_change_date: data.data_change_date || '',
+        buyer_fullname: data.buyer_fullname,
+        buyer_dob: data.buyer_dob,
+        buyer_phone: data.buyer_phone,
+        bank_name: data.bank_name || '',
+        bank_account_no: data.bank_account_no || '',
+        bank_account_name: data.bank_account_name || '',
+        signer_printed_name: data.signer_printed_name,
+        signed_ip: data.signed_ip,
+        public_ip: data.public_ip,
+        signed_at: data.signed_at,
+        consent_blacklist: Boolean(data.consent_blacklist),
+        signature_len: (data.signature_image || '').length
+      }
+    : {
+        contract_no: data.contract_no,
+        game_name: data.game_name,
+        account_code: data.account_code,
+        total_price: Number(data.total_price || 0),
+        down_payment: Number(data.down_payment || 0),
+        remaining_balance: Number(data.remaining_balance || 0),
+        installment_count: Number(data.installment_count || 1),
+        installment_amount: Number(data.installment_amount || 0),
+        buyer_fullname: data.buyer_fullname,
+        buyer_dob: data.buyer_dob,
+        buyer_phone: data.buyer_phone,
+        id_doc_fullname: data.id_doc_fullname,
+        bank_name: data.bank_name || '',
+        bank_account_no: data.bank_account_no || '',
+        bank_account_name: data.bank_account_name || '',
+        emergency_name: data.emergency_name,
+        emergency_phone: data.emergency_phone,
+        signer_printed_name: data.signer_printed_name,
+        signed_ip: data.signed_ip,
+        public_ip: data.public_ip,
+        signed_at: data.signed_at,
+        consent_blacklist: Boolean(data.consent_blacklist),
+        signature_len: (data.signature_image || '').length
+      };
+  return crypto.createHash('sha256').update(JSON.stringify(basePayload)).digest('hex');
 }
 
 function extractDigits(str) {
@@ -367,24 +389,38 @@ function composeContactChannelSummary(body) {
   return String(body.buyer_contact_channel || '').trim();
 }
 
-function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
-  const required = [
-    ['buyer_fullname', 'ชื่อ-นามสกุลจริงของผู้ซื้อ'],
-    ['buyer_nickname', 'ชื่อเล่น'],
-    ['buyer_dob', 'วัน/เดือน/ปีเกิด'],
-    ['buyer_phone', 'เบอร์โทรศัพท์ผู้ซื้อ'],
-    ['id_doc_fullname', 'ชื่อ-นามสกุลบนบัตรประชาชน'],
-    ['verification_date', 'วันที่ยืนยันตัวตน'],
-    ['bank_name', 'ธนาคาร / ช่องทางที่ใช้โอนเงิน'],
-    ['bank_account_no', 'เลขที่บัญชี / เบอร์วอลเล็ทที่ใช้โอนเงิน'],
-    ['bank_account_name', 'ชื่อเจ้าของบัญชีที่ใช้โอนเงิน'],
-    ['emergency_name', 'ชื่อผู้ติดต่อสำรอง'],
-    ['emergency_relation', 'ความสัมพันธ์ของผู้ติดต่อสำรอง'],
-    ['emergency_phone', 'เบอร์โทรศัพท์ผู้ติดต่อสำรอง'],
-    ['emergency_aware', 'สถานะการรับทราบของผู้ติดต่อสำรอง'],
-    ['signer_printed_name', 'ชื่อผู้ซื้อใต้ลายเซ็น'],
-    ['signature_image', 'ลายมือชื่ออิเล็กทรอนิกส์']
-  ];
+function validateCustomerPayload(body, { requireIdPhoto = true, contractType = 'installment' } = {}) {
+  const isDataLock = contractType === 'data_lock';
+
+  const required = isDataLock
+    ? [
+        ['buyer_fullname', 'ชื่อ-นามสกุลจริงของผู้ทำสัญญา'],
+        ['buyer_nickname', 'ชื่อเล่น'],
+        ['buyer_dob', 'วัน/เดือน/ปีเกิด'],
+        ['buyer_phone', 'เบอร์โทรศัพท์'],
+        ['bank_name', 'ธนาคาร / ช่องทางที่ใช้ทำรายการ'],
+        ['bank_account_no', 'เลขที่บัญชี / เบอร์วอลเล็ท'],
+        ['bank_account_name', 'ชื่อเจ้าของบัญชี'],
+        ['signer_printed_name', 'ชื่อผู้ทำสัญญาใต้ลายเซ็น'],
+        ['signature_image', 'ลายมือชื่ออิเล็กทรอนิกส์']
+      ]
+    : [
+        ['buyer_fullname', 'ชื่อ-นามสกุลจริงของผู้ซื้อ'],
+        ['buyer_nickname', 'ชื่อเล่น'],
+        ['buyer_dob', 'วัน/เดือน/ปีเกิด'],
+        ['buyer_phone', 'เบอร์โทรศัพท์ผู้ซื้อ'],
+        ['id_doc_fullname', 'ชื่อ-นามสกุลบนบัตรประชาชน'],
+        ['verification_date', 'วันที่ยืนยันตัวตน'],
+        ['bank_name', 'ธนาคาร / ช่องทางที่ใช้โอนเงิน'],
+        ['bank_account_no', 'เลขที่บัญชี / เบอร์วอลเล็ทที่ใช้โอนเงิน'],
+        ['bank_account_name', 'ชื่อเจ้าของบัญชีที่ใช้โอนเงิน'],
+        ['emergency_name', 'ชื่อผู้ติดต่อสำรอง'],
+        ['emergency_relation', 'ความสัมพันธ์ของผู้ติดต่อสำรอง'],
+        ['emergency_phone', 'เบอร์โทรศัพท์ผู้ติดต่อสำรอง'],
+        ['emergency_aware', 'สถานะการรับทราบของผู้ติดต่อสำรอง'],
+        ['signer_printed_name', 'ชื่อผู้ซื้อใต้ลายเซ็น'],
+        ['signature_image', 'ลายมือชื่ออิเล็กทรอนิกส์']
+      ];
 
   for (const [key, label] of required) {
     if (!body[key] || String(body[key]).trim() === '') {
@@ -403,34 +439,41 @@ function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
   }
 
   if (!isValidThaiPhone(body.buyer_phone)) {
-    return 'กรุณากรอกเบอร์โทรศัพท์ผู้ซื้อให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
-  }
-
-  if (!isValidThaiPhone(body.emergency_phone)) {
-    return 'กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
-  }
-
-  if (extractDigits(body.buyer_phone) === extractDigits(body.emergency_phone)) {
-    return 'เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่ซ้ำกับเบอร์โทรศัพท์ของผู้ซื้อ';
+    return 'กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
   }
 
   const accDigits = extractDigits(body.bank_account_no);
   if (accDigits.length < 6) {
-    return 'กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทที่ใช้โอนเงินให้ครบถ้วน';
+    return 'กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทให้ครบถ้วน';
   }
 
-  const normIdName = normalizePersonName(body.id_doc_fullname);
   const normBankName = normalizePersonName(body.bank_account_name);
-  if (normIdName.length < 3 || normBankName !== normIdName) {
-    return 'ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)';
-  }
+  if (isDataLock) {
+    const normBuyerName = normalizePersonName(body.buyer_fullname);
+    if (normBuyerName.length < 3 || normBankName !== normBuyerName) {
+      return 'ชื่อเจ้าของบัญชีต้องตรงกับชื่อ-นามสกุลจริงของผู้ทำสัญญาเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)';
+    }
+  } else {
+    if (!isValidThaiPhone(body.emergency_phone)) {
+      return 'กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)';
+    }
 
-  if (requireIdPhoto && (!body.id_card_image || !String(body.id_card_image).trim())) {
-    return 'กรุณาอัปโหลดรูปบัตรประชาชน (พร้อมขีดปิดข้อมูลที่ไม่จำเป็น) ก่อนลงนามสัญญา';
+    if (extractDigits(body.buyer_phone) === extractDigits(body.emergency_phone)) {
+      return 'เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่ซ้ำกับเบอร์โทรศัพท์ของผู้ซื้อ';
+    }
+
+    const normIdName = normalizePersonName(body.id_doc_fullname);
+    if (normIdName.length < 3 || normBankName !== normIdName) {
+      return 'ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)';
+    }
+
+    if (requireIdPhoto && (!body.id_card_image || !String(body.id_card_image).trim())) {
+      return 'กรุณาอัปโหลดรูปบัตรประชาชน (พร้อมขีดปิดข้อมูลที่ไม่จำเป็น) ก่อนลงนามสัญญา';
+    }
   }
 
   if (!body.consent_truth || !body.consent_no_hijack) {
-    return 'กรุณากดยอมรับคำรับรองและเงื่อนไขการผ่อนชำระทั้ง 2 ข้อก่อนลงนาม';
+    return 'กรุณากดยอมรับคำรับรองและเงื่อนไขสัญญาทั้ง 2 ข้อก่อนลงนาม';
   }
 
   if (!body.consent_blacklist) {
@@ -441,12 +484,13 @@ function validateCustomerPayload(body, { requireIdPhoto = true } = {}) {
     return 'รูปแบบลายมือชื่อไม่ถูกต้อง กรุณาเซ็นชื่อใหม่อีกครั้ง';
   }
 
-  if (body.id_card_image && !String(body.id_card_image).startsWith('data:image/')) {
-    return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนไม่ถูกต้อง';
-  }
-
-  if (body.id_card_raw_image && !String(body.id_card_raw_image).startsWith('data:image/')) {
-    return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนต้นฉบับไม่ถูกต้อง';
+  if (!isDataLock) {
+    if (body.id_card_image && !String(body.id_card_image).startsWith('data:image/')) {
+      return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนไม่ถูกต้อง';
+    }
+    if (body.id_card_raw_image && !String(body.id_card_raw_image).startsWith('data:image/')) {
+      return 'รูปแบบไฟล์รูปเอกสารยืนยันตัวตนต้นฉบับไม่ถูกต้อง';
+    }
   }
 
   return null;
@@ -487,6 +531,7 @@ function buildMaskedContractSummary(contract) {
     contract_no: contract.contract_no,
     token: contract.token,
     status: contract.status,
+    contract_type: contract.contract_type || 'installment',
     game_name: contract.game_name,
     account_code: contract.account_code,
     account_details: contract.account_details,
@@ -497,6 +542,7 @@ function buildMaskedContractSummary(contract) {
     installment_amount: contract.installment_amount,
     paid_installments: contract.paid_installments,
     payment_schedule: contract.payment_schedule,
+    data_change_date: contract.data_change_date || '',
     special_terms: contract.special_terms,
     buyer_masked: maskString(contract.buyer_fullname),
     signed_ip_masked: maskIp(contract.signed_ip),
@@ -675,8 +721,10 @@ app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
     }
 
     const settings = await getSettings();
-    const requireIdPhoto = settings.require_id_photo !== '0';
-    const validationError = validateCustomerPayload(req.body, { requireIdPhoto });
+    const contractType = contract.contract_type === 'data_lock' ? 'data_lock' : 'installment';
+    const isDataLock = contractType === 'data_lock';
+    const requireIdPhoto = !isDataLock && settings.require_id_photo !== '0';
+    const validationError = validateCustomerPayload(req.body, { requireIdPhoto, contractType });
     if (validationError) {
       return res.status(400).json({ error: validationError });
     }
@@ -689,6 +737,7 @@ app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
     const contactSummary = composeContactChannelSummary(req.body);
     const merged = {
       ...contract,
+      contract_type: contractType,
       buyer_fullname: String(req.body.buyer_fullname).trim(),
       buyer_nickname: String(req.body.buyer_nickname).trim(),
       buyer_age: Number(req.body.buyer_age),
@@ -699,20 +748,20 @@ app.post('/api/public/contracts/:token/sign', signLimiter, async (req, res) => {
       contact_line: cleanSocialValue(req.body.contact_line),
       contact_instagram: cleanSocialValue(req.body.contact_instagram),
       contact_x: cleanSocialValue(req.body.contact_x),
-      id_doc_type: String(req.body.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)').trim(),
-      id_doc_fullname: String(req.body.id_doc_fullname).trim(),
-      verification_date: String(req.body.verification_date).trim(),
-      id_card_image: String(req.body.id_card_image || ''),
-      id_card_raw_image: String(req.body.id_card_raw_image || ''),
+      id_doc_type: isDataLock ? '' : String(req.body.id_doc_type || 'บัตรประชาชน (ใช้เท่าที่จำเป็น)').trim(),
+      id_doc_fullname: isDataLock ? '' : String(req.body.id_doc_fullname).trim(),
+      verification_date: isDataLock ? nowIso.slice(0, 10) : String(req.body.verification_date).trim(),
+      id_card_image: isDataLock ? '' : String(req.body.id_card_image || ''),
+      id_card_raw_image: isDataLock ? '' : String(req.body.id_card_raw_image || ''),
       bank_name: String(req.body.bank_name).trim(),
       bank_account_no: String(req.body.bank_account_no).trim(),
       bank_account_name: String(req.body.bank_account_name).trim(),
-      emergency_name: String(req.body.emergency_name).trim(),
-      emergency_relation: String(req.body.emergency_relation).trim(),
-      emergency_phone: String(req.body.emergency_phone).trim(),
-      emergency_aware: String(req.body.emergency_aware).trim(),
-      edu_school: String(req.body.edu_school || '').trim(),
-      edu_grade: String(req.body.edu_grade || '').trim(),
+      emergency_name: isDataLock ? '' : String(req.body.emergency_name).trim(),
+      emergency_relation: isDataLock ? '' : String(req.body.emergency_relation).trim(),
+      emergency_phone: isDataLock ? '' : String(req.body.emergency_phone).trim(),
+      emergency_aware: isDataLock ? '' : String(req.body.emergency_aware).trim(),
+      edu_school: isDataLock ? '' : String(req.body.edu_school || '').trim(),
+      edu_grade: isDataLock ? '' : String(req.body.edu_grade || '').trim(),
       consent_truth: true,
       consent_no_hijack: true,
       consent_blacklist: true,
@@ -904,6 +953,8 @@ app.get('/api/public/verify/:contractNo', verifyLimiter, async (req, res) => {
       shop_name: settings.shop_name,
       contract_no: contract.contract_no,
       status: contract.status,
+      contract_type: contract.contract_type || 'installment',
+      data_change_date: contract.data_change_date || '',
       game_name: contract.game_name,
       account_code: contract.account_code || '-',
       total_price: contract.total_price,
@@ -978,9 +1029,10 @@ app.get('/api/admin/contracts', requireAdmin, async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     const status = String(req.query.status || 'all').trim();
+    const contractType = String(req.query.contract_type || 'all').trim();
     const page = Math.max(1, parseInt(req.query.page || 1, 10) || 1);
     const pageSize = Math.min(100, Math.max(5, parseInt(req.query.page_size || 25, 10) || 25));
-    const result = await listContracts({ q, status, page, pageSize });
+    const result = await listContracts({ q, status, contractType, page, pageSize });
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -989,15 +1041,25 @@ app.get('/api/admin/contracts', requireAdmin, async (req, res) => {
 
 app.post('/api/admin/contracts', requireAdmin, async (req, res) => {
   try {
+    const contractType = req.body.contract_type === 'data_lock' ? 'data_lock' : 'installment';
+    const isDataLock = contractType === 'data_lock';
+    const dataChangeDate = String(req.body.data_change_date || '').trim();
+
+    if (isDataLock && !dataChangeDate) {
+      return res.status(400).json({ error: 'กรุณาระบุวันที่สามารถเปลี่ยนข้อมูลไอดีได้ (วันสิ้นสุดสัญญา)' });
+    }
+
     const totalPrice = Math.max(0, Number(req.body.total_price || 0));
-    const downPayment =
-      req.body.down_payment_percent !== undefined && req.body.down_payment_percent !== ''
+    const downPayment = isDataLock
+      ? 0
+      : req.body.down_payment_percent !== undefined && req.body.down_payment_percent !== ''
         ? Math.round(totalPrice * Math.min(100, Math.max(0, Number(req.body.down_payment_percent || 0)))) / 100
         : Math.max(0, Number(req.body.down_payment || 0));
-    const remainingBalance = Math.max(0, Math.round((totalPrice - downPayment) * 100) / 100);
-    const installmentCount = Math.max(1, parseInt(req.body.installment_count || 1, 10));
-    const installmentAmount =
-      req.body.installment_amount !== undefined && req.body.installment_amount !== ''
+    const remainingBalance = isDataLock ? 0 : Math.max(0, Math.round((totalPrice - downPayment) * 100) / 100);
+    const installmentCount = isDataLock ? 1 : Math.max(1, parseInt(req.body.installment_count || 1, 10));
+    const installmentAmount = isDataLock
+      ? 0
+      : req.body.installment_amount !== undefined && req.body.installment_amount !== ''
         ? Math.max(0, Number(req.body.installment_amount))
         : remainingBalance > 0
           ? Math.ceil((remainingBalance / installmentCount) * 100) / 100
@@ -1006,6 +1068,7 @@ app.post('/api/admin/contracts', requireAdmin, async (req, res) => {
     const created = await createContract({
       status: 'pending',
       created_by: 'admin',
+      contract_type: contractType,
       game_name: String(req.body.game_name || 'RoV (Arena of Valor)').trim(),
       account_code: String(req.body.account_code || '').trim(),
       account_details: String(req.body.account_details || '').trim(),
@@ -1014,7 +1077,8 @@ app.post('/api/admin/contracts', requireAdmin, async (req, res) => {
       remaining_balance: remainingBalance,
       installment_count: installmentCount,
       installment_amount: installmentAmount,
-      payment_schedule: String(req.body.payment_schedule || '').trim(),
+      payment_schedule: isDataLock ? '' : String(req.body.payment_schedule || '').trim(),
+      data_change_date: isDataLock ? dataChangeDate : '',
       special_terms: String(req.body.special_terms || '').trim(),
       admin_notes: String(req.body.admin_notes || '').trim()
     });
@@ -1079,12 +1143,16 @@ app.patch('/api/admin/contracts/:id', requireAdmin, async (req, res) => {
         : contract.paid_installments;
     const adminNotes =
       req.body.admin_notes !== undefined ? String(req.body.admin_notes) : contract.admin_notes;
-
-    const updated = await patchContractAdmin(id, {
+    const patchPayload = {
       status: nextStatus,
       paid_installments: paidInstallments,
       admin_notes: adminNotes
-    });
+    };
+    if (req.body.data_change_date !== undefined) {
+      patchPayload.data_change_date = String(req.body.data_change_date || '').trim();
+    }
+
+    const updated = await patchContractAdmin(id, patchPayload);
 
     res.json({ ok: true, contract: updated });
   } catch (err) {

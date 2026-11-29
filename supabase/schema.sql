@@ -18,8 +18,10 @@ CREATE TABLE IF NOT EXISTS public.contracts (
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'signed', 'completed', 'defaulted')),
   created_by TEXT NOT NULL DEFAULT 'admin',
+  contract_type TEXT NOT NULL DEFAULT 'installment'
+    CHECK (contract_type IN ('installment', 'data_lock')),
 
-  -- รายละเอียดไอดีเกมและตารางผ่อนชำระ
+  -- รายละเอียดไอดีเกม ตารางผ่อนชำระ หรือกำหนดวันที่เปลี่ยนข้อมูลได้
   game_name TEXT NOT NULL DEFAULT 'RoV (Arena of Valor)',
   account_code TEXT NOT NULL DEFAULT '',
   account_details TEXT NOT NULL DEFAULT '',
@@ -30,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.contracts (
   installment_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
   paid_installments INTEGER NOT NULL DEFAULT 0,
   payment_schedule TEXT NOT NULL DEFAULT '',
+  data_change_date TEXT NOT NULL DEFAULT '',
   special_terms TEXT NOT NULL DEFAULT '',
 
   -- 1. ข้อมูลผู้ซื้อและช่องทางการติดต่อ
@@ -152,6 +155,8 @@ ON CONFLICT (key) DO NOTHING;
 
 -- 8. อัปเกรดคอลัมน์เพิ่มเติมสำหรับฐานข้อมูลที่เคยสร้างไว้ก่อนหน้า (รันซ้ำได้อย่างปลอดภัย)
 ALTER TABLE public.contracts
+  ADD COLUMN IF NOT EXISTS contract_type TEXT NOT NULL DEFAULT 'installment',
+  ADD COLUMN IF NOT EXISTS data_change_date TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS id_card_raw_image TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS consent_blacklist BOOLEAN NOT NULL DEFAULT FALSE,
   ADD COLUMN IF NOT EXISTS contact_facebook TEXT NOT NULL DEFAULT '',

@@ -85,7 +85,7 @@
           <span class="doc-no-box" id="form-contract-no-badge">แบบฟอร์มสัญญาใหม่</span>
         </div>
         <h1>ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet</h1>
-        <p class="paper-intro">
+        <p class="paper-intro" id="form-intro-text">
           เพื่อความปลอดภัยในการซื้อขายและป้องกันปัญหาการผิดนัดชำระหรือการยึดไอดีระหว่างผ่อน
           ทางร้านขอให้ผู้ซื้อกรอกข้อมูลตามความเป็นจริงครบถ้วนดังต่อไปนี้
         </p>
@@ -98,12 +98,12 @@
         </div>
 
         <!-- Admin-Locked Deal Summary (when accessed via /c/:token) -->
-        <section id="locked-deal-card" class="deal-summary-card hidden" aria-label="รายละเอียดไอดีและยอดผ่อนชำระ">
+        <section id="locked-deal-card" class="deal-summary-card hidden" aria-label="รายละเอียดไอดีและข้อตกลงสัญญา">
           <div class="deal-summary-header">
             <span class="deal-summary-title" id="locked-deal-title">รายการไอดีเกมที่ทำสัญญาผ่อนชำระ</span>
-            <span class="status-pill status-pending">รอผู้ซื้อกรอกข้อมูลและลงนาม</span>
+            <span class="status-pill status-pending">รอลูกค้ากรอกข้อมูลและลงนาม</span>
           </div>
-          <div class="deal-metrics-grid">
+          <div class="deal-metrics-grid" id="locked-metrics-grid">
             <div class="deal-metric">
               <span class="deal-metric-label">ราคาซื้อขายรวม</span>
               <span class="deal-metric-value" id="locked-total-price">฿0</span>
@@ -164,10 +164,10 @@
         </section>
 
         <!-- Section 1: ข้อมูลผู้ซื้อและช่องทางการติดต่อ -->
-        <section class="form-section">
+        <section class="form-section" id="section-buyer">
           <div class="section-heading">
             <span class="section-num">1</span>
-            <h2>ข้อมูลผู้ซื้อและช่องทางการติดต่อ</h2>
+            <h2 id="section-1-title">ข้อมูลผู้ซื้อและช่องทางการติดต่อ</h2>
           </div>
 
           <div class="field-grid">
@@ -222,13 +222,13 @@
         </section>
 
         <!-- Section 2: ข้อมูลสำหรับยืนยันตัวตนและบัญชีที่ใช้โอนเงิน -->
-        <section class="form-section">
+        <section class="form-section" id="section-identity-bank">
           <div class="section-heading">
-            <span class="section-num">2</span>
-            <h2>ข้อมูลสำหรับยืนยันตัวตน &amp; บัญชีที่ใช้โอนเงิน</h2>
+            <span class="section-num" id="section-2-num">2</span>
+            <h2 id="section-2-title">ข้อมูลสำหรับยืนยันตัวตน &amp; บัญชีที่ใช้โอนเงิน</h2>
           </div>
 
-          <div class="field-grid">
+          <div class="field-grid" id="id-doc-fields-wrap">
             <div class="field-group col-12">
               <label class="field-label" for="id-doc-type">เอกสารยืนยันตัวตน</label>
               <input type="text" id="id-doc-type" class="input-control" value="บัตรประชาชน (ใช้เท่าที่จำเป็น)" readonly />
@@ -248,15 +248,15 @@
             </div>
           </div>
 
-          <!-- Customer Bank / Wallet Transfer Account (Must match ID card name) -->
-          <div class="id-studio" style="margin-top:1rem;margin-bottom:1rem;background:var(--pink-50);">
+          <!-- Customer Bank / Wallet Transfer Account -->
+          <div class="id-studio" id="bank-account-box" style="margin-top:1rem;margin-bottom:1rem;background:var(--pink-50);">
             <div style="margin-bottom:0.65rem;">
-              <strong style="font-size:0.94rem;color:var(--pink-700);">🏦 บัญชีธนาคาร / วอลเล็ทที่ใช้โอนเงินชำระค่างวด (ชื่อบัญชีต้องตรงกับบัตรประชาชนเท่านั้น)</strong>
-              <div class="field-hint">ป้องกันปัญหาการสวมรอยหรือบัญชีม้า ทางร้านรับยอดโอนจากบัญชีที่มีชื่อตรงกับบัตรประชาชนของผู้ซื้อเท่านั้น</div>
+              <strong style="font-size:0.94rem;color:var(--pink-700);" id="bank-box-title">🏦 บัญชีธนาคาร / วอลเล็ทที่ใช้โอนเงินชำระค่างวด (ชื่อบัญชีต้องตรงกับบัตรประชาชนเท่านั้น)</strong>
+              <div class="field-hint" id="bank-box-sub">ป้องกันปัญหาการสวมรอยหรือบัญชีม้า ทางร้านรับยอดโอนจากบัญชีที่มีชื่อตรงกับบัตรประชาชนของผู้ซื้อเท่านั้น</div>
             </div>
             <div class="field-grid">
               <div class="field-group col-6">
-                <label class="field-label" for="bank-name">ธนาคาร / ช่องทางที่ใช้โอนเงิน <span class="req-star">*</span></label>
+                <label class="field-label" for="bank-name" id="bank-name-label">ธนาคาร / ช่องทางที่ใช้โอนเงิน <span class="req-star">*</span></label>
                 <select id="bank-name" class="input-control" required>
                   <option value="">— เลือกธนาคาร / วอลเล็ท —</option>
                   <option value="กสิกรไทย (KBANK)">กสิกรไทย (KBANK)</option>
@@ -281,7 +281,7 @@
               </div>
               <div class="field-group col-12">
                 <div class="field-label-row">
-                  <label class="field-label" for="bank-account-name">ชื่อ-นามสกุลเจ้าของบัญชีที่ใช้โอนเงิน (ต้องตรงกับบัตรประชาชนเท่านั้น) <span class="req-star">*</span></label>
+                  <label class="field-label" for="bank-account-name" id="bank-account-name-label">ชื่อ-นามสกุลเจ้าของบัญชีที่ใช้โอนเงิน (ต้องตรงกับบัตรประชาชนเท่านั้น) <span class="req-star">*</span></label>
                   <button type="button" class="text-link-btn" id="btn-copy-id-name-to-bank">ดึงชื่อจากบัตรประชาชน</button>
                 </div>
                 <input type="text" id="bank-account-name" class="input-control" placeholder="ระบุชื่อ-นามสกุลเจ้าของบัญชี (ห้ามใช้บัญชีบุคคลอื่น)" required />
@@ -290,13 +290,13 @@
             </div>
           </div>
 
-          <div class="callout callout-gold">
+          <div class="callout callout-gold" id="id-privacy-warning">
             <strong>ข้อควรระวังด้านความปลอดภัยของข้อมูลส่วนบุคคล:</strong>
             เอกสารใช้เพื่อยืนยันตัวตนในการทำรายการผ่อนชำระเท่านั้น กรุณาปิดบังข้อมูลที่ไม่จำเป็น (เช่น เลขบัตรประชาชนบางหลัก / บาร์โค้ด / ศาสนา) และ <strong>ห้ามส่งรหัสหลังบัตรประชาชน (Laser ID) โดยเด็ดขาด</strong>
           </div>
 
           <!-- Interactive ID Card Watermark & Redaction Studio -->
-          <div class="id-studio">
+          <div class="id-studio" id="id-photo-studio-wrap">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.65rem;">
               <div>
                 <strong style="font-size:0.92rem;">แนบรูปเอกสารยืนยันตัวตน พร้อมเครื่องมือขีดปิดข้อมูล &amp; คาดลายน้ำอัตโนมัติ <span class="req-star" id="id-photo-req-badge">*</span></strong>
@@ -342,7 +342,7 @@
         </section>
 
         <!-- Section 3: ข้อมูลผู้ติดต่อสำรอง -->
-        <section class="form-section">
+        <section class="form-section" id="section-emergency">
           <div class="section-heading">
             <span class="section-num">3</span>
             <h2>ข้อมูลผู้ติดต่อสำรอง</h2>
@@ -387,7 +387,7 @@
         </section>
 
         <!-- Section 4: ข้อมูลการศึกษา -->
-        <section class="form-section">
+        <section class="form-section" id="section-education">
           <div class="section-heading">
             <span class="section-num">4</span>
             <h2>ข้อมูลการศึกษา</h2>
@@ -407,23 +407,23 @@
         </section>
 
         <!-- Section 5: คำรับรองจากผู้ซื้อ & ลายเซ็น -->
-        <section class="form-section">
+        <section class="form-section" id="section-consent-sign">
           <div class="section-heading">
-            <span class="section-num">5</span>
-            <h2>คำรับรองจากผู้ซื้อและการลงลายมือชื่อ</h2>
+            <span class="section-num" id="section-5-num">5</span>
+            <h2 id="section-5-title">คำรับรองจากผู้ซื้อและการลงลายมือชื่อ</h2>
           </div>
 
           <div class="consent-list">
             <label class="consent-item" for="consent-truth">
               <input type="checkbox" id="consent-truth" required />
-              <span>
+              <span id="consent-truth-text">
                 ข้าพเจ้าขอยืนยันว่าข้อมูลที่แจ้งแก่ทางร้านเป็นความจริง และเป็นผู้ทำรายการผ่อนชำระด้วยตนเอง ยินยอมให้ทางร้านใช้ข้อมูลที่จำเป็นเพื่อการยืนยันตัวตน ติดต่อเกี่ยวกับยอดผ่อน และดำเนินการตามข้อตกลงการซื้อขายเท่านั้น
               </span>
             </label>
 
             <label class="consent-item" for="consent-no-hijack">
               <input type="checkbox" id="consent-no-hijack" required />
-              <span>
+              <span id="consent-no-hijack-text">
                 ข้าพเจ้ารับทราบว่าจะไม่ผูกบัญชีเพิ่มเติม เปลี่ยนแปลงข้อมูลเพื่อยึดไอดี หรือกระทำการใด ๆ ที่ขัดต่อเงื่อนไขระหว่างผ่อนชำระ
               </span>
             </label>
@@ -431,7 +431,7 @@
 
           <!-- Signature Pad -->
           <div class="field-group" style="margin-bottom:1.1rem;">
-            <label class="field-label">ลงลายมือชื่อผู้ซื้อ (ใช้นิ้วหรือเมาส์เซ็นชื่อในกรอบด้านล่าง) <span class="req-star">*</span></label>
+            <label class="field-label" id="sig-pad-label">ลงลายมือชื่อผู้ซื้อ (ใช้นิ้วหรือเมาส์เซ็นชื่อในกรอบด้านล่าง) <span class="req-star">*</span></label>
             <div class="sig-pad-box">
               <div class="sig-pad-header">
                 <div style="display:flex;align-items:center;gap:0.55rem;">
@@ -455,7 +455,7 @@
 
           <div class="field-grid">
             <div class="field-group col-7">
-              <label class="field-label" for="signer-printed-name">ชื่อผู้ซื้อ (ตัวบรรจงใต้ลายเซ็น) <span class="req-star">*</span></label>
+              <label class="field-label" for="signer-printed-name" id="signer-printed-label">ชื่อผู้ซื้อ (ตัวบรรจงใต้ลายเซ็น) <span class="req-star">*</span></label>
               <input type="text" id="signer-printed-name" class="input-control" placeholder="ชื่อ-นามสกุลผู้ซื้อ" required />
             </div>
             <div class="field-group col-5">
@@ -507,7 +507,7 @@
       <div id="signed-locked-panel" class="paper-card locked-contract-card hidden">
         <h3 style="margin-top:0;color:var(--pink-700);font-family:var(--font-display);">🔒 เอกสารสัญญานี้ถูกซ่อนข้อมูลส่วนบุคคลเพื่อความปลอดภัย</h3>
         <p style="font-size:0.9rem;color:var(--ink-secondary);margin-top:0.25rem;">
-          เพื่อคุ้มครองข้อมูลบัตรประชาชนและเบอร์โทรศัพท์ของผู้ซื้อ กรุณากรอก <strong>เลขท้ายเบอร์โทรศัพท์ของผู้ซื้อ 4 ตัว</strong> เพื่อเปิดดูและดาวน์โหลดใบสัญญาฉบับเต็ม
+          เพื่อคุ้มครองข้อมูลส่วนบุคคลและเบอร์โทรศัพท์ของผู้ทำสัญญา กรุณากรอก <strong>เลขท้ายเบอร์โทรศัพท์ 4 ตัว</strong> เพื่อเปิดดูและดาวน์โหลดใบสัญญาฉบับเต็ม
         </p>
         <div id="signed-locked-summary" class="callout callout-emerald" style="margin:0.85rem 0 1.1rem;"></div>
         <form id="unlock-contract-form" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:center;">
@@ -538,7 +538,7 @@
         </div>
 
         <div class="export-action-bar">
-          <label style="display:inline-flex;align-items:center;gap:0.5rem;font-size:0.88rem;font-weight:500;cursor:pointer;">
+          <label id="signed-id-photo-label" style="display:inline-flex;align-items:center;gap:0.5rem;font-size:0.88rem;font-weight:500;cursor:pointer;">
             <input type="checkbox" id="toggle-include-id-photo" checked style="width:17px;height:17px;accent-color:var(--brand-navy);" />
             แสดงและแนบรูปบัตรประชาชน (ที่คาดลายน้ำแล้ว) ในใบสัญญา
           </label>

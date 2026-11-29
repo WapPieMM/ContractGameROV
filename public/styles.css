@@ -1634,6 +1634,82 @@ table.data-table tr:hover td {
   margin-top: 0.25rem;
 }
 
+.type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.71rem;
+  font-weight: 600;
+  padding: 0.12rem 0.55rem;
+  border-radius: var(--radius-pill);
+  margin-top: 0.2rem;
+}
+
+.type-badge-installment {
+  background: #fff6f9;
+  color: #8b5b70;
+  border: 1px solid #ead4de;
+}
+
+.type-badge-datalock {
+  background: var(--sage);
+  color: #3f634c;
+  border: 1px solid #c5dacb;
+}
+
+.contract-type-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
+}
+
+.contract-type-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--line);
+  background: #fffdfb;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.contract-type-card:hover {
+  border-color: #d9a2b4;
+  background: #fff8fa;
+}
+
+.contract-type-card input[type="radio"] {
+  margin-top: 0.22rem;
+  width: 18px;
+  height: 18px;
+  accent-color: #bd8198;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.contract-type-card.is-active {
+  border-color: #c989a0;
+  background: linear-gradient(135deg, #fffdfb, #f9ebf0);
+  box-shadow: 0 8px 20px rgba(189, 129, 152, 0.14);
+}
+
+.contract-type-card-title {
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--ink-primary);
+  margin-bottom: 0.2rem;
+}
+
+.contract-type-card-desc {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
 /* =============================================================================
    Modal (Jellybet Soft Rose Glass)
    ============================================================================= */

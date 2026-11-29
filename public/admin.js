@@ -2,6 +2,7 @@
   const {
     esc,
     fmtMoney,
+    fmtThaiDate,
     fmtThaiDateTime,
     statusLabel,
     renderContractDocumentHtml,
@@ -76,14 +77,14 @@
     logoutBtn.classList.remove('hidden');
   }
 
-  function statusPillHtml(status) {
+  function statusPillHtml(status, contractType = 'installment') {
     const cls = {
       pending: 'status-pending',
       signed: 'status-signed',
       completed: 'status-completed',
       defaulted: 'status-defaulted'
     }[status] || 'status-pending';
-    return `<span class="status-pill ${cls}">${esc(statusLabel(status))}</span>`;
+    return `<span class="status-pill ${cls}">${esc(statusLabel(status, contractType))}</span>`;
   }
 
   // --- Tabs ---
@@ -116,11 +117,17 @@
     if (nextBtn) nextBtn.disabled = state.page >= state.totalPages;
   }
 
+  function buildContractsListUrl() {
+    const q = encodeURIComponent(document.getElementById('search-contracts-input').value.trim());
+    const status = encodeURIComponent(document.getElementById('filter-status-select').value);
+    const typeEl = document.getElementById('filter-type-select');
+    const cType = encodeURIComponent(typeEl ? typeEl.value : 'all');
+    return `/api/admin/contracts?q=${q}&status=${status}&contract_type=${cType}&page=${state.page}&page_size=${state.pageSize}`;
+  }
+
   async function loadContractsPage() {
     try {
-      const q = encodeURIComponent(document.getElementById('search-contracts-input').value.trim());
-      const status = encodeURIComponent(document.getElementById('filter-status-select').value);
-      const list = await apiFetch(`/api/admin/contracts?q=${q}&status=${status}&page=${state.page}&page_size=${state.pageSize}`);
+      const list = await apiFetch(buildContractsListUrl());
       renderContractsTable(list.contracts || []);
       renderPagination(list.pagination);
     } catch (err) {
@@ -131,11 +138,9 @@
   // --- Stats & Contracts Table ---
   async function loadStatsAndContracts() {
     try {
-      const q = encodeURIComponent(document.getElementById('search-contracts-input').value.trim());
-      const status = encodeURIComponent(document.getElementById('filter-status-select').value);
       const [stats, list] = await Promise.all([
         apiFetch('/api/admin/stats'),
-        apiFetch(`/api/admin/contracts?q=${q}&status=${status}&page=${state.page}&page_size=${state.pageSize}`)
+        apiFetch(buildContractsListUrl())
       ]);
 
       document.getElementById('stat-total').textContent = stats.total;
@@ -334,14 +339,28 @@
         riskBadges.push(`<span class="risk-tag">⚠ เบอร์โทรซ้ำ ${c.same_phone_count} สัญญา</span>`);
       }
 
-      const dealText = (c.account_code || Number(c.total_price) > 0)
+      const isDataLock = c.contract_type === 'data_lock';
+      const typeBadgeHtml = isDataLock
+        ? `<span class="type-badge type-badge-datalock">🔒 ห้ามเปลี่ยน/ผูกข้อมูล</span>`
+        : `<span class="type-badge type-badge-installment">📄 ผ่อนชำระ</span>`;
+
+      const dealText = isDataLock
         ? `
-          <div style="font-weight:600;">${esc(c.account_code || c.game_name)}</div>
+          <div>${typeBadgeHtml}</div>
+          <div style="font-weight:600;margin-top:0.2rem;">${esc(c.account_code || c.game_name)}</div>
           <div style="font-size:0.79rem;color:var(--ink-secondary);">
-            รวม ฿${fmtMoney(c.total_price)} • ค้าง ฿${fmtMoney(c.remaining_balance)} (${c.paid_installments || 0}/${c.installment_count || 1} งวด)
+            มูลค่า ฿${fmtMoney(c.total_price)} • สิ้นสุด: <strong>${esc(fmtThaiDate(c.data_change_date))}</strong>
           </div>
         `
-        : '<span style="color:var(--ink-muted);font-size:0.82rem;">แบบฟอร์มยืนยันตัวตนทั่วไป</span>';
+        : (c.account_code || Number(c.total_price) > 0)
+          ? `
+            <div>${typeBadgeHtml}</div>
+            <div style="font-weight:600;margin-top:0.2rem;">${esc(c.account_code || c.game_name)}</div>
+            <div style="font-size:0.79rem;color:var(--ink-secondary);">
+              รวม ฿${fmtMoney(c.total_price)} • ค้าง ฿${fmtMoney(c.remaining_balance)} (${c.paid_installments || 0}/${c.installment_count || 1} งวด)
+            </div>
+          `
+          : `<div>${typeBadgeHtml}</div><span style="color:var(--ink-muted);font-size:0.82rem;">แบบฟอร์มยืนยันตัวตนทั่วไป</span>`;
 
       const buyerText = c.buyer_fullname
         ? `
@@ -366,7 +385,7 @@
             <div style="font-family:var(--font-mono);font-size:0.81rem;font-weight:600;color:var(--brand-navy);">${esc(effectiveIp)}</div>
             <div style="font-size:0.75rem;color:var(--ink-muted);">${esc(c.device_summary || `บันทึก ${c.log_count || 0} เหตุการณ์`)}</div>
           </td>
-          <td>${statusPillHtml(c.status)}</td>
+          <td>${statusPillHtml(c.status, c.contract_type)}</td>
           <td>
             <div style="display:flex;gap:0.4rem;flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-sm js-open-detail" data-id="${id}">เปิดดู</button>
@@ -419,18 +438,38 @@
       const data = await apiFetch(`/api/admin/contracts/${id}`);
       state.activeContractDetail = data;
       const c = data.contract;
+      const isDataLock = c.contract_type === 'data_lock';
 
       document.getElementById('detail-modal-title').textContent = `ใบสัญญาเลขที่ ${c.contract_no}`;
-      document.getElementById('detail-modal-status').innerHTML = statusPillHtml(c.status);
-      document.getElementById('detail-status-select').value = c.status;
+      document.getElementById('detail-modal-status').innerHTML = statusPillHtml(c.status, c.contract_type);
+
+      const statusSelect = document.getElementById('detail-status-select');
+      statusSelect.innerHTML = isDataLock
+        ? `
+          <option value="pending">รอลูกค้าลงนาม (Pending)</option>
+          <option value="signed">มีผลบังคับใช้ • รอวันเปลี่ยนข้อมูล (Signed)</option>
+          <option value="completed">สิ้นสุดสัญญา • เปลี่ยนข้อมูลแล้ว (Completed)</option>
+          <option value="defaulted">ผิดสัญญา / ดึงคืน / ระงับ (Defaulted)</option>
+        `
+        : `
+          <option value="pending">รอลูกค้าลงนาม (Pending)</option>
+          <option value="signed">กำลังผ่อนชำระ (Signed)</option>
+          <option value="completed">ผ่อนชำระครบแล้ว (Completed)</option>
+          <option value="defaulted">ผิดนัดชำระ / ระงับ (Defaulted)</option>
+        `;
+      statusSelect.value = c.status;
+
+      document.getElementById('detail-paid-installments-group').classList.toggle('hidden', isDataLock);
+      document.getElementById('detail-data-change-date-group').classList.toggle('hidden', !isDataLock);
       document.getElementById('detail-paid-installments').value = c.paid_installments || 0;
+      document.getElementById('detail-data-change-date').value = c.data_change_date || '';
       document.getElementById('detail-admin-notes').value = c.admin_notes || '';
 
       // Related IP / Phone warning
       const relBox = document.getElementById('detail-related-warning');
       if (data.related_contracts && data.related_contracts.length > 0) {
         const items = data.related_contracts.map((rc) =>
-          `<li><button type="button" class="text-link-btn js-jump-contract" data-id="${rc.id}" style="color:var(--status-crimson);">${esc(rc.contract_no)}</button> — ผู้ซื้อ: ${esc(rc.buyer_fullname || '-')} (โทร: ${esc(rc.buyer_phone || '-')}, IP: <code>${esc(rc.signed_ip || '-')}</code>) [${esc(statusLabel(rc.status))}]</li>`
+          `<li><button type="button" class="text-link-btn js-jump-contract" data-id="${rc.id}" style="color:var(--status-crimson);">${esc(rc.contract_no)}</button> — ผู้ทำสัญญา: ${esc(rc.buyer_fullname || '-')} (โทร: ${esc(rc.buyer_phone || '-')}, IP: <code>${esc(rc.signed_ip || '-')}</code>) [${esc(statusLabel(rc.status, rc.contract_type))}]</li>`
         ).join('');
         relBox.innerHTML = `
           <strong>⚠ ตรวจพบข้อมูล IP Address หรือเบอร์โทรศัพท์ตรงกับใบสัญญาอื่นในระบบ (${data.related_contracts.length} รายการ):</strong>
@@ -519,16 +558,18 @@
 
       // Contract Preview
       const togglePhoto = document.getElementById('detail-toggle-id-photo');
+      const idPhotoLabel = document.getElementById('detail-id-photo-label');
       const toggleRawPhoto = document.getElementById('detail-toggle-raw-photo');
       const rawPhotoLabel = document.getElementById('detail-raw-photo-label');
       const previewEl = document.getElementById('detail-contract-preview');
 
       toggleRawPhoto.checked = false;
-      rawPhotoLabel.classList.toggle('hidden', !c.id_card_raw_image);
+      if (idPhotoLabel) idPhotoLabel.classList.toggle('hidden', isDataLock);
+      rawPhotoLabel.classList.toggle('hidden', isDataLock || !c.id_card_raw_image);
 
       const renderPreview = () => {
-        const useRaw = Boolean(c.id_card_raw_image && toggleRawPhoto.checked);
-        previewEl.innerHTML = renderContractDocumentHtml(c, state.shopName, togglePhoto.checked, useRaw);
+        const useRaw = Boolean(!isDataLock && c.id_card_raw_image && toggleRawPhoto.checked);
+        previewEl.innerHTML = renderContractDocumentHtml(c, state.shopName, !isDataLock && togglePhoto.checked, useRaw);
       };
       togglePhoto.onchange = renderPreview;
       toggleRawPhoto.onchange = renderPreview;
@@ -551,23 +592,30 @@
 
     document.getElementById('btn-save-contract-patch').addEventListener('click', async () => {
       if (!state.activeContractDetail) return;
-      const id = state.activeContractDetail.contract.id;
+      const cur = state.activeContractDetail.contract;
+      const id = cur.id;
+      const isDataLock = cur.contract_type === 'data_lock';
+      const patchBody = {
+        status: document.getElementById('detail-status-select').value,
+        paid_installments: document.getElementById('detail-paid-installments').value,
+        admin_notes: document.getElementById('detail-admin-notes').value
+      };
+      if (isDataLock) {
+        patchBody.data_change_date = document.getElementById('detail-data-change-date').value;
+      }
+
       try {
         const res = await apiFetch(`/api/admin/contracts/${id}`, {
           method: 'PATCH',
-          body: JSON.stringify({
-            status: document.getElementById('detail-status-select').value,
-            paid_installments: document.getElementById('detail-paid-installments').value,
-            admin_notes: document.getElementById('detail-admin-notes').value
-          })
+          body: JSON.stringify(patchBody)
         });
         state.activeContractDetail.contract = res.contract;
-        document.getElementById('detail-modal-status').innerHTML = statusPillHtml(res.contract.status);
-        const useRaw = Boolean(res.contract.id_card_raw_image && document.getElementById('detail-toggle-raw-photo').checked);
+        document.getElementById('detail-modal-status').innerHTML = statusPillHtml(res.contract.status, res.contract.contract_type);
+        const useRaw = Boolean(!isDataLock && res.contract.id_card_raw_image && document.getElementById('detail-toggle-raw-photo').checked);
         document.getElementById('detail-contract-preview').innerHTML = renderContractDocumentHtml(
           res.contract,
           state.shopName,
-          document.getElementById('detail-toggle-id-photo').checked,
+          !isDataLock && document.getElementById('detail-toggle-id-photo').checked,
           useRaw
         );
         showToast('บันทึกสถานะและข้อมูลสัญญาเรียบร้อย');
@@ -590,24 +638,30 @@
 
     document.getElementById('btn-detail-export-png').addEventListener('click', async () => {
       if (!state.activeContractDetail) return;
-      const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      const c = state.activeContractDetail.contract;
+      const isDataLock = c.contract_type === 'data_lock';
+      const includePhoto = !isDataLock && document.getElementById('detail-toggle-id-photo').checked;
       const useRaw = Boolean(
-        state.activeContractDetail.contract.id_card_raw_image &&
+        !isDataLock &&
+        c.id_card_raw_image &&
         document.getElementById('detail-toggle-raw-photo').checked
       );
       showToast('กำลังสร้างไฟล์รูปภาพ PNG...');
-      await exportContractPng(state.activeContractDetail.contract, state.shopName, includePhoto, useRaw);
+      await exportContractPng(c, state.shopName, includePhoto, useRaw);
     });
 
     document.getElementById('btn-detail-export-pdf').addEventListener('click', async () => {
       if (!state.activeContractDetail) return;
-      const includePhoto = document.getElementById('detail-toggle-id-photo').checked;
+      const c = state.activeContractDetail.contract;
+      const isDataLock = c.contract_type === 'data_lock';
+      const includePhoto = !isDataLock && document.getElementById('detail-toggle-id-photo').checked;
       const useRaw = Boolean(
-        state.activeContractDetail.contract.id_card_raw_image &&
+        !isDataLock &&
+        c.id_card_raw_image &&
         document.getElementById('detail-toggle-raw-photo').checked
       );
       showToast('กำลังสร้างไฟล์เอกสาร PDF...');
-      await exportContractPdf(state.activeContractDetail.contract, state.shopName, includePhoto, useRaw);
+      await exportContractPdf(c, state.shopName, includePhoto, useRaw);
     });
 
     document.getElementById('btn-delete-contract').addEventListener('click', () => {
@@ -618,12 +672,30 @@
 
   // --- Create Contract Link Form ---
   function setupCreateContractForm() {
+    const typeRadios = Array.from(document.querySelectorAll('input[name="create_contract_type"]'));
+    const cardInstallment = document.getElementById('card-type-installment');
+    const cardDataLock = document.getElementById('card-type-datalock');
+    const installmentOnlyEls = Array.from(document.querySelectorAll('#create-contract-form .js-installment-only'));
+    const dataChangeGroup = document.getElementById('create-data-change-date-group');
+    const dataChangeInput = document.getElementById('create-data-change-date');
+    const scheduleSelect = document.getElementById('create-payment-schedule');
+    const specialTermsGroup = document.getElementById('create-special-terms-group');
+    const specialTermsInput = document.getElementById('create-special-terms');
+    const detailsLabel = document.getElementById('create-account-details-label');
+    const detailsInput = document.getElementById('create-account-details');
+    const totalLabel = document.getElementById('create-total-price-label');
+
     const totalIn = document.getElementById('create-total-price');
     const downPctIn = document.getElementById('create-down-payment-percent');
     const downCalcEl = document.getElementById('create-down-payment-calc');
     const countIn = document.getElementById('create-installment-count');
     const amountIn = document.getElementById('create-installment-amount');
     const previewEl = document.getElementById('create-calc-preview');
+
+    function getSelectedType() {
+      const checked = typeRadios.find((r) => r.checked);
+      return checked && checked.value === 'data_lock' ? 'data_lock' : 'installment';
+    }
 
     function computeDownPayment() {
       const total = Math.max(0, Number(totalIn.value || 0));
@@ -632,31 +704,77 @@
       return { total, pct, down };
     }
 
-    function recalc() {
+    function refreshPreviewText() {
+      const cType = getSelectedType();
       const { total, pct, down } = computeDownPayment();
+      if (cType === 'data_lock') {
+        const dStr = dataChangeInput.value ? fmtThaiDate(dataChangeInput.value) : 'กรุณาเลือกวันที่เปลี่ยนข้อมูลได้';
+        previewEl.textContent = `สัญญาห้ามเปลี่ยน/ผูกข้อมูลไอดี • มูลค่าซื้อขาย ฿${fmtMoney(total)} • สิ้นสุดสัญญาวันที่: ${dStr}`;
+        return;
+      }
+      const count = Math.max(1, parseInt(countIn.value || 1, 10));
+      const rem = Math.max(0, Math.round((total - down) * 100) / 100);
+      downCalcEl.textContent = `คิดเป็น ฿${fmtMoney(down)} บาท`;
+      previewEl.textContent = `เงินดาวน์ ${pct}% (฿${fmtMoney(down)}) • ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${count} งวด × ฿${fmtMoney(amountIn.value || 0)})`;
+    }
+
+    function recalc() {
+      const { total, down } = computeDownPayment();
       const count = Math.max(1, parseInt(countIn.value || 1, 10));
       const rem = Math.max(0, Math.round((total - down) * 100) / 100);
       const per = Math.ceil((rem / count) * 100) / 100;
       amountIn.value = per;
-      downCalcEl.textContent = `คิดเป็น ฿${fmtMoney(down)} บาท`;
-      previewEl.textContent = `เงินดาวน์ ${pct}% (฿${fmtMoney(down)}) • ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${count} งวด × ฿${fmtMoney(per)})`;
+      refreshPreviewText();
     }
 
+    function syncTypeFormMode() {
+      const isDataLock = getSelectedType() === 'data_lock';
+      cardInstallment.classList.toggle('is-active', !isDataLock);
+      cardDataLock.classList.toggle('is-active', isDataLock);
+
+      installmentOnlyEls.forEach((el) => el.classList.toggle('hidden', isDataLock));
+      dataChangeGroup.classList.toggle('hidden', !isDataLock);
+      dataChangeInput.required = isDataLock;
+      scheduleSelect.required = !isDataLock;
+
+      specialTermsGroup.className = isDataLock ? 'field-group col-12' : 'field-group col-6';
+
+      if (isDataLock) {
+        totalLabel.innerHTML = 'มูลค่าการซื้อขายไอดี (บาท) <span class="req-star">*</span>';
+        detailsLabel.textContent = 'รายละเอียดไอดี / ข้อมูลที่ยังเชื่อมอยู่กับลูกค้า';
+        detailsInput.placeholder = 'เช่น ไอดีติดคูลดาวน์เปลี่ยนเบอร์/อีเมล เชื่อมข้อมูลลูกค้าไว้ชั่วคราวห้ามเปลี่ยนหรือผูกข้อมูลเพิ่มจนถึงวันครบกำหนด';
+        specialTermsInput.placeholder = 'เช่น เมื่อถึงกำหนดวันที่เปลี่ยนข้อมูลได้ ลูกค้าตกลงให้ความร่วมมือรับรหัส OTP เพื่อเปลี่ยนข้อมูลทันที';
+      } else {
+        totalLabel.innerHTML = 'ราคาซื้อขายรวม (บาท) <span class="req-star">*</span>';
+        detailsLabel.textContent = 'รายละเอียดไอดี / ข้อมูลการผูกบัญชี';
+        detailsInput.placeholder = 'เช่น ผูก Garena สะอาด ส่งมอบข้อมูลเปลี่ยนรหัสทั้งหมดเมื่อผ่อนชำระครบทุกงวด';
+        specialTermsInput.placeholder = 'เช่น หากค้างชำระเกิน 7 วัน ทางร้านขอสงวนสิทธิ์ระงับการใช้งานไอดี';
+      }
+
+      refreshPreviewText();
+    }
+
+    typeRadios.forEach((r) => r.addEventListener('change', syncTypeFormMode));
+    dataChangeInput.addEventListener('change', refreshPreviewText);
+    dataChangeInput.addEventListener('input', refreshPreviewText);
     totalIn.addEventListener('input', recalc);
     downPctIn.addEventListener('input', recalc);
     countIn.addEventListener('input', recalc);
-    amountIn.addEventListener('input', () => {
-      const { total, pct, down } = computeDownPayment();
-      const rem = Math.max(0, Math.round((total - down) * 100) / 100);
-      downCalcEl.textContent = `คิดเป็น ฿${fmtMoney(down)} บาท`;
-      previewEl.textContent = `เงินดาวน์ ${pct}% (฿${fmtMoney(down)}) • ยอดค้างผ่อนคงเหลือ: ฿${fmtMoney(rem)} (${countIn.value || 1} งวด × ฿${fmtMoney(amountIn.value || 0)})`;
-    });
+    amountIn.addEventListener('input', refreshPreviewText);
 
-    // Run initial calculation immediately on load
+    // Run initial calculation & mode sync immediately on load
     recalc();
+    syncTypeFormMode();
 
     document.getElementById('create-contract-form').addEventListener('submit', async (e) => {
       e.preventDefault();
+      const cType = getSelectedType();
+      if (cType === 'data_lock' && !dataChangeInput.value) {
+        showToast('กรุณาเลือกวันที่สามารถเปลี่ยนข้อมูลไอดีได้ (วันสิ้นสุดสัญญา)');
+        dataChangeInput.focus();
+        return;
+      }
+
       const btn = document.getElementById('btn-create-contract-submit');
       btn.disabled = true;
       try {
@@ -664,6 +782,7 @@
         const res = await apiFetch('/api/admin/contracts', {
           method: 'POST',
           body: JSON.stringify({
+            contract_type: cType,
             game_name: document.getElementById('create-game-name').value,
             account_code: document.getElementById('create-account-code').value,
             account_details: document.getElementById('create-account-details').value,
@@ -673,6 +792,7 @@
             installment_count: countIn.value,
             installment_amount: amountIn.value,
             payment_schedule: document.getElementById('create-payment-schedule').value,
+            data_change_date: cType === 'data_lock' ? dataChangeInput.value : '',
             special_terms: document.getElementById('create-special-terms').value,
             admin_notes: document.getElementById('create-admin-notes').value
           })
@@ -683,17 +803,28 @@
         document.getElementById('created-share-url').value = res.share_url;
         document.getElementById('btn-open-created-url').href = res.share_url;
 
-        const msgTemplate = [
-          `📄 ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet`,
-          `เลขที่สัญญา: ${c.contract_no}`,
-          `รายการไอดี: ${c.account_code || c.game_name}`,
-          `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)} (${pct}%)`,
-          `ยอดค้างผ่อน: ฿${fmtMoney(c.remaining_balance)} (${c.installment_count} งวด × งวดละ ฿${fmtMoney(c.installment_amount)})`,
-          c.payment_schedule ? `รอบการผ่อนชำระ: ${c.payment_schedule}` : null,
-          ``,
-          `รบกวนลูกค้ากดลิงก์ด้านล่างเพื่อกรอกข้อมูลยืนยันตัวตน คาดลายน้ำบัตรประชาชน และเซ็นลายมือชื่ออิเล็กทรอนิกส์ครับ:`,
-          res.share_url
-        ].filter((line) => line !== null).join('\n');
+        const msgTemplate = c.contract_type === 'data_lock'
+          ? [
+              `🔒 ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet (ข้อตกลงห้ามเปลี่ยน/ผูกข้อมูลระหว่างรอวันเปลี่ยนข้อมูล)`,
+              `เลขที่สัญญา: ${c.contract_no}`,
+              `รายการไอดี: ${c.account_code || c.game_name}`,
+              `มูลค่าซื้อขาย: ฿${fmtMoney(c.total_price)}`,
+              `วันสิ้นสุดสัญญา (วันที่เปลี่ยนข้อมูลได้): ${fmtThaiDate(c.data_change_date)}`,
+              ``,
+              `รบกวนลูกค้ากดลิงก์ด้านล่างเพื่อกรอกข้อมูลและลงลายมือชื่อรับรองว่าจะไม่นำไอดีไปเปลี่ยนหรือผูกข้อมูลเพิ่มเติมจนถึงวันเปลี่ยนข้อมูลได้ครับ:`,
+              res.share_url
+            ].join('\n')
+          : [
+              `📄 ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet`,
+              `เลขที่สัญญา: ${c.contract_no}`,
+              `รายการไอดี: ${c.account_code || c.game_name}`,
+              `ราคาเต็ม: ฿${fmtMoney(c.total_price)} | เงินดาวน์: ฿${fmtMoney(c.down_payment)} (${pct}%)`,
+              `ยอดค้างผ่อน: ฿${fmtMoney(c.remaining_balance)} (${c.installment_count} งวด × งวดละ ฿${fmtMoney(c.installment_amount)})`,
+              c.payment_schedule ? `รอบการผ่อนชำระ: ${c.payment_schedule}` : null,
+              ``,
+              `รบกวนลูกค้ากดลิงก์ด้านล่างเพื่อกรอกข้อมูลยืนยันตัวตน คาดลายน้ำบัตรประชาชน และเซ็นลายมือชื่ออิเล็กทรอนิกส์ครับ:`,
+              res.share_url
+            ].filter((line) => line !== null).join('\n');
 
         document.getElementById('created-chat-template').value = msgTemplate;
         shareBox.classList.remove('hidden');
@@ -889,6 +1020,13 @@
       state.page = 1;
       loadContractsPage();
     });
+    const filterTypeEl = document.getElementById('filter-type-select');
+    if (filterTypeEl) {
+      filterTypeEl.addEventListener('change', () => {
+        state.page = 1;
+        loadContractsPage();
+      });
+    }
 
     const prevBtn = document.getElementById('btn-page-prev');
     const nextBtn = document.getElementById('btn-page-next');

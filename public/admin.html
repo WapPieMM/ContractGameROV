@@ -115,12 +115,17 @@
                 style="max-width:340px;"
                 placeholder="ค้นหาชื่อ, เบอร์โทร, รหัสไอดี, เลขสัญญา หรือ IP..."
               />
-              <select id="filter-status-select" class="input-control" style="max-width:200px;">
+              <select id="filter-type-select" class="input-control" style="max-width:235px;">
+                <option value="all">ทุกประเภทใบสัญญา</option>
+                <option value="installment">📄 สัญญาผ่อนชำระไอดีเกม</option>
+                <option value="data_lock">🔒 สัญญาห้ามเปลี่ยน/ผูกข้อมูล</option>
+              </select>
+              <select id="filter-status-select" class="input-control" style="max-width:195px;">
                 <option value="all">ทุกสถานะสัญญา</option>
                 <option value="pending">รอลูกค้าลงนาม</option>
-                <option value="signed">ลงนามแล้ว / กำลังผ่อน</option>
-                <option value="completed">ผ่อนครบแล้ว</option>
-                <option value="defaulted">ผิดนัดชำระ / ระงับ</option>
+                <option value="signed">ลงนามแล้ว / มีผลบังคับใช้</option>
+                <option value="completed">เสร็จสมบูรณ์ / สิ้นสุดสัญญา</option>
+                <option value="defaulted">ผิดสัญญา / ระงับ</option>
               </select>
             </div>
             <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;">
@@ -138,8 +143,8 @@
                     <input type="checkbox" id="select-all-contracts" class="contract-row-check" title="เลือกสัญญาทั้งหมดในหน้านี้" aria-label="เลือกสัญญาทั้งหมดในหน้านี้" />
                   </th>
                   <th>เลขที่สัญญา / เวลา</th>
-                  <th>รายการไอดี / ยอดผ่อน</th>
-                  <th>ข้อมูลผู้ซื้อ</th>
+                  <th>ประเภท / รายการไอดี</th>
+                  <th>ข้อมูลผู้ทำสัญญา</th>
                   <th>IP Address ที่บันทึก</th>
                   <th>สถานะ</th>
                   <th>จัดการ</th>
@@ -166,14 +171,37 @@
       <div id="tab-panel-create" class="hidden">
         <div class="paper-card">
           <div class="paper-header" style="padding:1.5rem 2rem;">
-            <span class="doc-type-label">CREATE INSTALLMENT LINK</span>
-            <h2 style="margin:0.25rem 0 0.3rem;font-size:1.3rem;">ออกลิงก์ใบสัญญาซื้อขาย-ผ่อนไอดีเกมให้ลูกค้า</h2>
+            <span class="doc-type-label">CREATE CONTRACT LINK • JELLYBET</span>
+            <h2 style="margin:0.25rem 0 0.3rem;font-size:1.3rem;">ออกลิงก์ใบสัญญาให้ลูกค้า (เลือกแบบสัญญาได้)</h2>
             <p class="paper-intro" style="font-size:0.88rem;">
-              กำหนดรายละเอียดไอดี ราคา เงินดาวน์ และตารางผ่อนชำระ ระบบจะสร้างลิงก์เฉพาะให้ส่งทางแชทเพื่อให้ลูกค้ากรอกข้อมูลยืนยันตัวตน เซ็นชื่อ และบันทึก IP ทันที
+              เลือกรูปแบบใบสัญญาที่ต้องการใช้งาน ระบบจะปรับหัวข้อ เนื้อหาข้อตกลง และช่องกรอกข้อมูลของลูกค้าให้อัตโนมัติ พร้อมบันทึกลายเซ็นและ IP Address ทันที
             </p>
           </div>
 
           <form id="create-contract-form" class="paper-body" style="padding:1.75rem 2rem;">
+            <div class="field-label" style="margin-bottom:0.5rem;">เลือกรูปแบบใบสัญญาที่ต้องการออก <span class="req-star">*</span></div>
+            <div class="contract-type-grid" role="radiogroup" aria-label="เลือกรูปแบบใบสัญญา">
+              <label class="contract-type-card is-active" id="card-type-installment">
+                <input type="radio" name="create_contract_type" value="installment" checked />
+                <div>
+                  <div class="contract-type-card-title">📄 แบบที่ 1: สัญญาผ่อนชำระไอดีเกม</div>
+                  <div class="contract-type-card-desc">
+                    สำหรับลูกค้าผ่อนไอดี มีตารางค่างวด แนบรูปบัตรประชาชนคาดลายน้ำ บัญชีโอนเงิน ผู้ติดต่อสำรอง และข้อมูลการศึกษา
+                  </div>
+                </div>
+              </label>
+
+              <label class="contract-type-card" id="card-type-datalock">
+                <input type="radio" name="create_contract_type" value="data_lock" />
+                <div>
+                  <div class="contract-type-card-title">🔒 แบบที่ 2: สัญญาห้ามเปลี่ยน/ผูกข้อมูล (รอวันเปลี่ยนข้อมูล)</div>
+                  <div class="contract-type-card-desc">
+                    ป้องกันการดึงไอดีคืนหรือผูกข้อมูลเพิ่มในระหว่างที่ไอดียังเชื่อมกับข้อมูลลูกค้า สิ้นสุดในวันที่เปลี่ยนข้อมูลได้ (ไม่ใช้บัตรประชาชน / ผู้ติดต่อสำรอง / การศึกษา)
+                  </div>
+                </div>
+              </label>
+            </div>
+
             <div class="field-grid">
               <div class="field-group col-4">
                 <label class="field-label" for="create-game-name">ชื่อเกม</label>
@@ -185,43 +213,50 @@
               </div>
 
               <div class="field-group col-12">
-                <label class="field-label" for="create-account-details">รายละเอียดไอดี / ข้อมูลการผูกบัญชี</label>
+                <label class="field-label" for="create-account-details" id="create-account-details-label">รายละเอียดไอดี / ข้อมูลการผูกบัญชี</label>
                 <textarea id="create-account-details" class="input-control" placeholder="เช่น ผูก Garena สะอาด ส่งมอบข้อมูลเปลี่ยนรหัสทั้งหมดเมื่อผ่อนชำระครบทุกงวด"></textarea>
               </div>
 
-              <div class="field-group col-3">
-                <label class="field-label" for="create-total-price">ราคาซื้อขายรวม (บาท) <span class="req-star">*</span></label>
+              <div class="field-group col-3" id="create-total-price-group">
+                <label class="field-label" for="create-total-price" id="create-total-price-label">ราคาซื้อขายรวม (บาท) <span class="req-star">*</span></label>
                 <input type="number" id="create-total-price" class="input-control" min="0" step="1" value="3000" required />
               </div>
-              <div class="field-group col-3">
+              <div class="field-group col-3 js-installment-only" id="create-down-payment-group">
                 <label class="field-label" for="create-down-payment-percent">เงินดาวน์ (%)</label>
                 <input type="number" id="create-down-payment-percent" class="input-control" min="0" max="100" step="any" value="30" />
                 <span class="calc-inline-badge" id="create-down-payment-calc">คิดเป็น ฿900 บาท</span>
               </div>
-              <div class="field-group col-3">
+              <div class="field-group col-3 js-installment-only" id="create-installment-count-group">
                 <label class="field-label" for="create-installment-count">จำนวนงวดที่ผ่อน (งวด)</label>
                 <input type="number" id="create-installment-count" class="input-control" min="1" max="60" value="4" />
               </div>
-              <div class="field-group col-3">
+              <div class="field-group col-3 js-installment-only" id="create-installment-amount-group">
                 <label class="field-label" for="create-installment-amount">ยอดผ่อนต่องวด (บาท)</label>
                 <input type="number" id="create-installment-amount" class="input-control" min="0" step="0.01" value="525" />
               </div>
 
-              <div class="field-group col-6">
+              <!-- Data-Lock Only: End date (date when account info can be changed) -->
+              <div class="field-group col-9 hidden" id="create-data-change-date-group">
+                <label class="field-label" for="create-data-change-date">วันที่สามารถเปลี่ยนข้อมูลไอดีได้ (วันสิ้นสุดสัญญา) <span class="req-star">*</span></label>
+                <input type="date" id="create-data-change-date" class="input-control" />
+                <span class="field-hint">สัญญาจะมีผลบังคับใช้ตั้งแต่วันที่ลูกค้าลงนาม และสิ้นสุดลงในวันที่สามารถเปลี่ยนข้อมูลได้ตามที่ระบุด้านบน</span>
+              </div>
+
+              <div class="field-group col-6 js-installment-only" id="create-payment-schedule-group">
                 <label class="field-label" for="create-payment-schedule">รอบการผ่อนชำระ / วันครบกำหนด <span class="req-star">*</span></label>
                 <select id="create-payment-schedule" class="input-control" required>
                   <option value="ชำระทุกสัปดาห์">ชำระทุกสัปดาห์</option>
                   <option value="วันเว้นวัน">วันเว้นวัน</option>
                 </select>
               </div>
-              <div class="field-group col-6">
+              <div class="field-group col-6" id="create-special-terms-group">
                 <label class="field-label" for="create-special-terms">เงื่อนไขเพิ่มเติมเฉพาะรายการนี้</label>
                 <input type="text" id="create-special-terms" class="input-control" placeholder="เช่น หากค้างชำระเกิน 7 วัน ทางร้านขอสงวนสิทธิ์ระงับการใช้งานไอดี" />
               </div>
 
               <div class="field-group col-12">
                 <label class="field-label" for="create-admin-notes">บันทึกภายในสำหรับแอดมิน (ลูกค้าจะไม่เห็นข้อความนี้)</label>
-                <input type="text" id="create-admin-notes" class="input-control" placeholder="เช่น ลูกค้าทักมาจากเพจหลัก นัดดาวน์วันนี้ 18:00 น." />
+                <input type="text" id="create-admin-notes" class="input-control" placeholder="เช่น ลูกค้าทักมาจากเพจหลัก นัดโอนวันนี้ 18:00 น." />
               </div>
             </div>
 
@@ -381,9 +416,13 @@
                 <option value="defaulted">ผิดนัดชำระ / ระงับ (Defaulted)</option>
               </select>
             </div>
-            <div class="field-group col-3">
+            <div class="field-group col-3" id="detail-paid-installments-group">
               <label class="field-label" for="detail-paid-installments">งวดที่ชำระแล้ว (งวด)</label>
               <input type="number" id="detail-paid-installments" class="input-control" min="0" max="120" value="0" />
+            </div>
+            <div class="field-group col-3 hidden" id="detail-data-change-date-group">
+              <label class="field-label" for="detail-data-change-date">วันที่เปลี่ยนข้อมูลได้</label>
+              <input type="date" id="detail-data-change-date" class="input-control" />
             </div>
             <div class="field-group col-5">
               <label class="field-label" for="detail-admin-notes">บันทึกภายในแอดมิน</label>
@@ -434,7 +473,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.5rem;">
             <h3 style="margin:0;font-size:0.98rem;">ตัวอย่างเอกสารใบสัญญาฉบับเต็ม</h3>
             <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
-              <label style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.4rem;cursor:pointer;">
+              <label id="detail-id-photo-label" style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.4rem;cursor:pointer;">
                 <input type="checkbox" id="detail-toggle-id-photo" checked />
                 แสดงรูปบัตรประชาชนในใบสัญญา
               </label>

@@ -4,6 +4,7 @@
     fmtMoney,
     fmtThaiDate,
     fmtThaiDateTime,
+    contractTypeLabel,
     statusLabel,
     detectInAppBrowser,
     openExternalBrowser,
@@ -22,6 +23,8 @@
   const state = {
     mode: 'walkin', // 'walkin' | 'token'
     token: null,
+    contractType: 'installment', // 'installment' | 'data_lock'
+    dataChangeDate: '',
     shopName: 'ร้านค้า Jellybet',
     watermarkText: 'ใช้สำหรับยืนยันตัวตนผ่อนชำระไอดีเกม RoV กับทางร้านเท่านั้น ห้ามนำไปใช้ทำธุรกรรมอื่น',
     requireIdPhoto: true,
@@ -218,6 +221,10 @@
     const minorWarn = document.getElementById('minor-age-warning');
 
     function checkMinorWarning() {
+      if (state.contractType === 'data_lock') {
+        minorWarn.classList.add('hidden');
+        return;
+      }
       const age = Number(ageInput.value);
       if (Number.isFinite(age) && age > 0 && age < 20) {
         minorWarn.classList.remove('hidden');
@@ -262,38 +269,54 @@
       state.signerNameManuallyEdited = signerPrintedInput.value.trim().length > 0;
     });
 
-    buyerNameInput.addEventListener('input', () => {
-      if (!state.signerNameManuallyEdited) {
-        signerPrintedInput.value = buyerNameInput.value;
-      }
-    });
-
     const idDocNameInput = document.getElementById('id-doc-fullname');
     const bankAccNameInput = document.getElementById('bank-account-name');
     const bankMatchHint = document.getElementById('bank-name-match-hint');
 
     function refreshBankNameMatchHint() {
-      if (!bankMatchHint || !idDocNameInput || !bankAccNameInput) return;
-      const idRaw = idDocNameInput.value.trim();
+      if (!bankMatchHint || !bankAccNameInput) return;
+      const isDataLock = state.contractType === 'data_lock';
+      const refRaw = isDataLock ? buyerNameInput.value.trim() : (idDocNameInput ? idDocNameInput.value.trim() : '');
       const bankRaw = bankAccNameInput.value.trim();
+
       if (!bankRaw) {
         bankMatchHint.style.color = '';
-        bankMatchHint.textContent = '* ระบบจะตรวจสอบให้ตรงกับชื่อ-นามสกุลบนบัตรประชาชนโดยอัตโนมัติ';
+        bankMatchHint.textContent = isDataLock
+          ? '* ระบบจะตรวจสอบให้ตรงกับชื่อ-นามสกุลจริงของผู้ทำสัญญาในส่วนที่ 1 โดยอัตโนมัติ'
+          : '* ระบบจะตรวจสอบให้ตรงกับชื่อ-นามสกุลบนบัตรประชาชนโดยอัตโนมัติ';
         return;
       }
-      const normId = normalizePersonName(idRaw);
+
+      const normRef = normalizePersonName(refRaw);
       const normBank = normalizePersonName(bankRaw);
-      if (!normId) {
+      if (!normRef) {
         bankMatchHint.style.color = 'var(--seal-gold)';
-        bankMatchHint.textContent = '⚠ กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนด้านบนก่อนเพื่อตรวจสอบความตรงกัน';
-      } else if (normId.length >= 3 && normBank === normId) {
+        bankMatchHint.textContent = isDataLock
+          ? '⚠ กรุณากรอกชื่อ-นามสกุลจริงในส่วนที่ 1 ด้านบนก่อนเพื่อตรวจสอบความตรงกัน'
+          : '⚠ กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนด้านบนก่อนเพื่อตรวจสอบความตรงกัน';
+      } else if (normRef.length >= 3 && normBank === normRef) {
         bankMatchHint.style.color = 'var(--status-emerald)';
-        bankMatchHint.textContent = '✓ ชื่อเจ้าของบัญชีตรงกับชื่อ-นามสกุลบนบัตรประชาชน';
+        bankMatchHint.textContent = isDataLock
+          ? '✓ ชื่อเจ้าของบัญชีตรงกับชื่อ-นามสกุลจริงของผู้ทำสัญญา'
+          : '✓ ชื่อเจ้าของบัญชีตรงกับชื่อ-นามสกุลบนบัตรประชาชน';
       } else {
         bankMatchHint.style.color = 'var(--status-crimson)';
-        bankMatchHint.textContent = '✕ ชื่อเจ้าของบัญชีไม่ตรงกับชื่อบนบัตรประชาชน (อนุญาตเฉพาะบัญชีชื่อตรงกับบัตรเท่านั้น)';
+        bankMatchHint.textContent = isDataLock
+          ? '✕ ชื่อเจ้าของบัญชีไม่ตรงกับชื่อผู้ทำสัญญา (อนุญาตเฉพาะบัญชีชื่อตรงกันเท่านั้น)'
+          : '✕ ชื่อเจ้าของบัญชีไม่ตรงกับชื่อบนบัตรประชาชน (อนุญาตเฉพาะบัญชีชื่อตรงกับบัตรเท่านั้น)';
       }
     }
+
+    state.refreshBankNameMatchHint = refreshBankNameMatchHint;
+
+    buyerNameInput.addEventListener('input', () => {
+      if (!state.signerNameManuallyEdited) {
+        signerPrintedInput.value = buyerNameInput.value;
+      }
+      if (state.contractType === 'data_lock') {
+        refreshBankNameMatchHint();
+      }
+    });
 
     idDocNameInput.addEventListener('input', refreshBankNameMatchHint);
     bankAccNameInput.addEventListener('input', refreshBankNameMatchHint);
@@ -316,13 +339,16 @@
     const copyIdToBankBtn = document.getElementById('btn-copy-id-name-to-bank');
     if (copyIdToBankBtn) {
       copyIdToBankBtn.addEventListener('click', () => {
-        const val = idDocNameInput.value.trim() || buyerNameInput.value.trim();
+        const isDataLock = state.contractType === 'data_lock';
+        const val = isDataLock
+          ? buyerNameInput.value.trim()
+          : (idDocNameInput.value.trim() || buyerNameInput.value.trim());
         if (!val) {
-          showToast('กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนก่อน');
-          idDocNameInput.focus();
+          showToast(isDataLock ? 'กรุณากรอกชื่อ-นามสกุลจริงในส่วนที่ 1 ก่อน' : 'กรุณากรอกชื่อ-นามสกุลบนบัตรประชาชนก่อน');
+          (isDataLock ? buyerNameInput : idDocNameInput).focus();
           return;
         }
-        if (!idDocNameInput.value.trim()) idDocNameInput.value = val;
+        if (!isDataLock && !idDocNameInput.value.trim()) idDocNameInput.value = val;
         bankAccNameInput.value = val;
         refreshBankNameMatchHint();
         saveFormDraft();
@@ -722,11 +748,14 @@
     lockedPanel.classList.remove('hidden');
     unlockedPanel.classList.add('hidden');
 
+    const isDataLock = maskedContract.contract_type === 'data_lock';
     const summaryBox = document.getElementById('signed-locked-summary');
     summaryBox.innerHTML = `
-      <div><strong>เลขที่สัญญา:</strong> <code>${esc(maskedContract.contract_no)}</code> (${esc(statusLabel(maskedContract.status))})</div>
-      <div><strong>รายการไอดี:</strong> ${esc(maskedContract.account_code || maskedContract.game_name || '-')} — ยอดรวม ฿${fmtMoney(maskedContract.total_price)}</div>
-      <div><strong>ผู้ซื้อ:</strong> ${esc(maskedContract.buyer_masked || '-')} • <strong>IP:</strong> <code>${esc(maskedContract.signed_ip_masked || '-')}</code></div>
+      <div><strong>เลขที่สัญญา:</strong> <code>${esc(maskedContract.contract_no)}</code> (${esc(statusLabel(maskedContract.status, maskedContract.contract_type))})</div>
+      <div><strong>ประเภทสัญญา:</strong> ${esc(contractTypeLabel(maskedContract.contract_type))}</div>
+      <div><strong>รายการไอดี:</strong> ${esc(maskedContract.account_code || maskedContract.game_name || '-')} — มูลค่า ฿${fmtMoney(maskedContract.total_price)}</div>
+      ${isDataLock ? `<div><strong>วันสิ้นสุดสัญญา (เปลี่ยนข้อมูลได้):</strong> ${esc(fmtThaiDate(maskedContract.data_change_date))}</div>` : ''}
+      <div><strong>ผู้ทำสัญญา:</strong> ${esc(maskedContract.buyer_masked || '-')} • <strong>IP:</strong> <code>${esc(maskedContract.signed_ip_masked || '-')}</code></div>
       <div><strong>เวลาลงนาม:</strong> ${esc(fmtThaiDateTime(maskedContract.signed_at))}</div>
     `;
 
@@ -740,7 +769,7 @@
       errBox.classList.add('hidden');
       const digits = String(last4Input.value || '').replace(/\D+/g, '');
       if (digits.length !== 4) {
-        errBox.textContent = 'กรุณากรอกตัวเลข 4 หลักสุดท้ายของเบอร์โทรศัพท์ผู้ซื้อ';
+        errBox.textContent = 'กรุณากรอกตัวเลข 4 หลักสุดท้ายของเบอร์โทรศัพท์ผู้ทำสัญญา';
         errBox.classList.remove('hidden');
         return;
       }
@@ -776,6 +805,7 @@
 
   function renderSignedCertificate(contract) {
     state.currentContract = contract;
+    const isDataLock = contract.contract_type === 'data_lock';
     showOnlySection(elSignedView);
 
     const lockedPanel = document.getElementById('signed-locked-panel');
@@ -783,14 +813,19 @@
     if (lockedPanel) lockedPanel.classList.add('hidden');
     if (unlockedPanel) unlockedPanel.classList.remove('hidden');
 
+    const togglePhotoLabel = document.getElementById('signed-id-photo-label');
     const togglePhoto = document.getElementById('toggle-include-id-photo');
     const container = document.getElementById('signed-document-container');
+
+    if (togglePhotoLabel) {
+      togglePhotoLabel.classList.toggle('hidden', isDataLock);
+    }
 
     function refreshSheet() {
       container.innerHTML = renderContractDocumentHtml(
         contract,
         state.shopName,
-        togglePhoto.checked
+        !isDataLock && togglePhoto.checked
       );
     }
 
@@ -806,7 +841,7 @@
       btnPng.disabled = true;
       btnPng.textContent = 'กำลังสร้างไฟล์ PNG...';
       try {
-        await exportContractPng(contract, state.shopName, togglePhoto.checked);
+        await exportContractPng(contract, state.shopName, !isDataLock && togglePhoto.checked);
         showToast('เตรียมไฟล์รูปใบสัญญา (PNG) เรียบร้อย');
       } catch (err) {
         showToast('เกิดข้อผิดพลาดในการสร้างรูปภาพ: ' + err.message);
@@ -821,7 +856,7 @@
       btnPdf.disabled = true;
       btnPdf.textContent = 'กำลังสร้างไฟล์ PDF...';
       try {
-        await exportContractPdf(contract, state.shopName, togglePhoto.checked);
+        await exportContractPdf(contract, state.shopName, !isDataLock && togglePhoto.checked);
         showToast('เตรียมไฟล์ใบสัญญา (PDF) เรียบร้อย');
       } catch (err) {
         showToast('เกิดข้อผิดพลาดในการสร้าง PDF: ' + err.message);
@@ -858,17 +893,29 @@
       ev.preventDefault();
       errBox.classList.add('hidden');
 
+      const isDataLock = state.contractType === 'data_lock';
+      const buyerFullnameVal = document.getElementById('buyer-fullname').value.trim();
+      const buyerNicknameVal = document.getElementById('buyer-nickname').value.trim();
+      const buyerDobVal = document.getElementById('buyer-dob').value;
+      const buyerAgeVal = document.getElementById('buyer-age').value;
       const buyerPhoneDigits = document.getElementById('buyer-phone').value.replace(/\D+/g, '');
-      const emergPhoneDigits = document.getElementById('emergency-phone').value.replace(/\D+/g, '');
+
+      if (!buyerFullnameVal || !buyerNicknameVal || !buyerDobVal || !buyerAgeVal) {
+        return showError('กรุณากรอกข้อมูลส่วนที่ 1 (ชื่อ-นามสกุลจริง, ชื่อเล่น, วันเกิด และอายุ) ให้ครบถ้วน');
+      }
 
       if (!/^0\d{8,9}$/.test(buyerPhoneDigits)) {
-        return showError('กรุณากรอกเบอร์โทรศัพท์ผู้ซื้อให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
+        return showError('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
       }
-      if (!/^0\d{8,9}$/.test(emergPhoneDigits)) {
-        return showError('กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
-      }
-      if (buyerPhoneDigits === emergPhoneDigits) {
-        return showError('เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่เป็นเบอร์เดียวกับผู้ซื้อ');
+
+      if (!isDataLock) {
+        const emergPhoneDigits = document.getElementById('emergency-phone').value.replace(/\D+/g, '');
+        if (!/^0\d{8,9}$/.test(emergPhoneDigits)) {
+          return showError('กรุณากรอกเบอร์โทรศัพท์ผู้ติดต่อสำรองให้ถูกต้อง (ตัวเลข 9–10 หลัก ขึ้นต้นด้วย 0)');
+        }
+        if (buyerPhoneDigits === emergPhoneDigits) {
+          return showError('เบอร์โทรศัพท์ผู้ติดต่อสำรองต้องไม่เป็นเบอร์เดียวกับผู้ซื้อ');
+        }
       }
 
       const fbVal = document.getElementById('contact-facebook').value.trim();
@@ -886,68 +933,80 @@
       const idDocNameVal = document.getElementById('id-doc-fullname').value.trim();
 
       if (!bankNameVal) {
-        return showError('กรุณาเลือกธนาคารหรือช่องทางที่ใช้โอนเงินในส่วนที่ 2');
+        return showError('กรุณาเลือกธนาคารหรือช่องทางในส่วนที่ 2');
       }
       if (bankAccNoVal.replace(/\D+/g, '').length < 6) {
-        return showError('กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทที่ใช้โอนเงินให้ครบถ้วน');
-      }
-      const normId = normalizePersonName(idDocNameVal);
-      const normBank = normalizePersonName(bankAccNameVal);
-      if (!normBank || normId.length < 3 || normBank !== normId) {
-        return showError('ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)');
+        return showError('กรุณากรอกเลขที่บัญชีหรือเบอร์วอลเล็ทให้ครบถ้วน');
       }
 
-      if (state.requireIdPhoto && !state.hasIdImage) {
-        return showError('กรุณาอัปโหลดรูปบัตรประชาชน (และขีดปิดข้อมูลที่ไม่จำเป็น) ในส่วนที่ 2 ก่อนลงนาม');
+      const normBank = normalizePersonName(bankAccNameVal);
+      if (isDataLock) {
+        const normBuyer = normalizePersonName(buyerFullnameVal);
+        if (!normBank || normBuyer.length < 3 || normBank !== normBuyer) {
+          return showError('ชื่อเจ้าของบัญชีต้องตรงกับชื่อ-นามสกุลจริงของผู้ทำสัญญาในส่วนที่ 1 เท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)');
+        }
+      } else {
+        const normId = normalizePersonName(idDocNameVal);
+        if (!normBank || normId.length < 3 || normBank !== normId) {
+          return showError('ชื่อเจ้าของบัญชีที่ใช้โอนเงินต้องตรงกับชื่อ-นามสกุลบนบัตรประชาชนเท่านั้น (ไม่อนุญาตให้ใช้บัญชีบุคคลอื่น)');
+        }
+        if (state.requireIdPhoto && !state.hasIdImage) {
+          return showError('กรุณาอัปโหลดรูปบัตรประชาชน (และขีดปิดข้อมูลที่ไม่จำเป็น) ในส่วนที่ 2 ก่อนลงนาม');
+        }
       }
 
       if (!state.hasValidSignature()) {
-        return showError('กรุณาลงลายมือชื่อผู้ซื้อในช่องเซ็นชื่อก่อนกดยืนยัน');
+        return showError('กรุณาลงลายมือชื่อในช่องเซ็นชื่อก่อนกดยืนยัน');
+      }
+
+      const signerPrintedVal = document.getElementById('signer-printed-name').value.trim();
+      if (!signerPrintedVal) {
+        return showError('กรุณาระบุชื่อ-นามสกุลตัวบรรจงใต้ลายเซ็น');
       }
 
       const consentTruth = document.getElementById('consent-truth').checked;
       const consentNoHijack = document.getElementById('consent-no-hijack').checked;
       const consentBlacklist = document.getElementById('consent-blacklist').checked;
       if (!consentTruth || !consentNoHijack) {
-        return showError('กรุณาติ๊กยอมรับคำรับรองจากผู้ซื้อทั้ง 2 ข้อในส่วนที่ 5');
+        return showError('กรุณาติ๊กยอมรับคำรับรองและข้อตกลงสัญญาทั้ง 2 ข้อ');
       }
       if (!consentBlacklist) {
         return showError('กรุณากดยืนยันข้อตกลงกรณีผิดสัญญา (ยินยอมบันทึก Blacklist และดำเนินคดีตามกฎหมาย) ด้านล่างสุดก่อนลงนาม');
       }
 
       const payload = {
-        buyer_fullname: document.getElementById('buyer-fullname').value.trim(),
-        buyer_nickname: document.getElementById('buyer-nickname').value.trim(),
-        buyer_dob: document.getElementById('buyer-dob').value,
-        buyer_age: document.getElementById('buyer-age').value,
+        buyer_fullname: buyerFullnameVal,
+        buyer_nickname: buyerNicknameVal,
+        buyer_dob: buyerDobVal,
+        buyer_age: buyerAgeVal,
         buyer_phone: document.getElementById('buyer-phone').value.trim(),
         contact_facebook: fbVal,
         contact_line: lineVal,
         contact_instagram: igVal,
         contact_x: xVal,
 
-        id_doc_type: document.getElementById('id-doc-type').value.trim(),
-        id_doc_fullname: idDocNameVal,
+        id_doc_type: isDataLock ? '' : document.getElementById('id-doc-type').value.trim(),
+        id_doc_fullname: isDataLock ? '' : idDocNameVal,
         verification_date: document.getElementById('verification-date').value,
-        id_card_image: state.exportIdCardDataUrl(),
-        id_card_raw_image: state.exportIdCardRawDataUrl(),
+        id_card_image: isDataLock ? '' : state.exportIdCardDataUrl(),
+        id_card_raw_image: isDataLock ? '' : state.exportIdCardRawDataUrl(),
         bank_name: bankNameVal,
         bank_account_no: bankAccNoVal,
         bank_account_name: bankAccNameVal,
 
-        emergency_name: document.getElementById('emergency-name').value.trim(),
-        emergency_relation: document.getElementById('emergency-relation').value,
-        emergency_phone: document.getElementById('emergency-phone').value.trim(),
-        emergency_aware: document.getElementById('emergency-aware').value,
+        emergency_name: isDataLock ? '' : document.getElementById('emergency-name').value.trim(),
+        emergency_relation: isDataLock ? '' : document.getElementById('emergency-relation').value,
+        emergency_phone: isDataLock ? '' : document.getElementById('emergency-phone').value.trim(),
+        emergency_aware: isDataLock ? '' : document.getElementById('emergency-aware').value,
 
-        edu_school: document.getElementById('edu-school').value.trim(),
-        edu_grade: document.getElementById('edu-grade').value.trim(),
+        edu_school: isDataLock ? '' : document.getElementById('edu-school').value.trim(),
+        edu_grade: isDataLock ? '' : document.getElementById('edu-grade').value.trim(),
 
         consent_truth: consentTruth,
         consent_no_hijack: consentNoHijack,
         consent_blacklist: consentBlacklist,
         signature_image: state.exportSignatureDataUrl(),
-        signer_printed_name: document.getElementById('signer-printed-name').value.trim(),
+        signer_printed_name: signerPrintedVal,
         client_public_ip: state.clientPublicIp
       };
 
@@ -999,10 +1058,10 @@
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
         renderSignedCertificate(data.contract);
-        showToast('ลงนามในสัญญาซื้อขายไอดีเกมสำเร็จ!');
+        showToast('ลงนามใบสัญญาสำเร็จเรียบร้อยแล้ว!');
         if (window.BunnyFX) {
           window.BunnyFX.celebrate();
-          window.BunnyFX.say('เย้! บันทึกสัญญาและลายเซ็นเรียบร้อยแล้วค่ะ 💖', 5500);
+          window.BunnyFX.say('เย้! บันทึกสัญญาและลายเซ็นเรียบร้อยแล้วค่ะ ♡', 5500);
         }
       } catch (err) {
         showError(err.message);
@@ -1042,13 +1101,16 @@
           resultBox.innerHTML = `<div class="callout callout-crimson">${esc(data.error || 'ไม่พบเลขที่สัญญานี้ในระบบ')}</div>`;
           return;
         }
+        const isDataLock = data.contract_type === 'data_lock';
         resultBox.innerHTML = `
           <div class="callout callout-emerald" style="margin-top:0;">
-            <div style="font-weight:700;margin-bottom:0.35rem;">✓ พบข้อมูลใบสัญญาในระบบ (${esc(statusLabel(data.status))})</div>
+            <div style="font-weight:700;margin-bottom:0.35rem;">✓ พบข้อมูลใบสัญญาในระบบ (${esc(statusLabel(data.status, data.contract_type))})</div>
             <div><strong>เลขที่สัญญา:</strong> <code>${esc(data.contract_no)}</code></div>
+            <div><strong>ประเภทสัญญา:</strong> ${esc(contractTypeLabel(data.contract_type))}</div>
             <div><strong>ร้านค้า:</strong> ${esc(data.shop_name)}</div>
-            <div><strong>ผู้ซื้อ:</strong> ${esc(data.buyer_masked)}</div>
-            <div><strong>รายการไอดี:</strong> ${esc(data.account_code)} (ยอดรวม ฿${fmtMoney(data.total_price)})</div>
+            <div><strong>ผู้ทำสัญญา:</strong> ${esc(data.buyer_masked)}</div>
+            <div><strong>รายการไอดี:</strong> ${esc(data.account_code)} (มูลค่า ฿${fmtMoney(data.total_price)})</div>
+            ${isDataLock ? `<div><strong>วันสิ้นสุดสัญญา (เปลี่ยนข้อมูลได้):</strong> ${esc(fmtThaiDate(data.data_change_date))}</div>` : ''}
             <div><strong>IP ที่ลงนาม:</strong> <code>${esc(data.signed_ip_masked)}</code></div>
             <div><strong>เวลาลงนาม:</strong> ${esc(fmtThaiDateTime(data.signed_at))}</div>
             <div style="word-break:break-all;font-size:0.78rem;margin-top:0.3rem;"><strong>SHA-256:</strong> <code>${esc(data.document_hash)}</code></div>
@@ -1065,10 +1127,95 @@
     });
   }
 
+  // --- Configure Form UI for Contract Type ('installment' vs 'data_lock') ---
+  function applyContractTypeMode(c) {
+    const isDataLock = Boolean(c && c.contract_type === 'data_lock');
+    state.contractType = isDataLock ? 'data_lock' : 'installment';
+    state.dataChangeDate = (c && c.data_change_date) || '';
+
+    const endDateThai = state.dataChangeDate ? fmtThaiDate(state.dataChangeDate) : 'วันที่สามารถเปลี่ยนข้อมูลได้';
+
+    document.getElementById('form-doc-mode-label').textContent = isDataLock
+      ? 'ACCOUNT PROTECTION CONTRACT • JELLYBET'
+      : 'ELECTRONIC INSTALLMENT CONTRACT • JELLYBET';
+
+    document.getElementById('form-intro-text').textContent = isDataLock
+      ? 'หนังสือสัญญาข้อตกลงในการซื้อขายไอดีเกม เพื่อป้องกันการนำไอดี (Account) ไปเปลี่ยนข้อมูล ผูกบัญชีเพิ่มเติม หรือดึงไอดีคืน ในระหว่างที่ไอดียังเชื่อมกับข้อมูลของลูกค้า โดยสัญญานี้จะสิ้นสุดลงในวันที่สามารถเปลี่ยนข้อมูลได้ตามที่ระบุด้านล่าง'
+      : 'เพื่อความปลอดภัยในการซื้อขายและป้องกันปัญหาการผิดนัดชำระหรือการยึดไอดีระหว่างผ่อน ทางร้านขอให้ผู้ซื้อกรอกข้อมูลตามความเป็นจริงครบถ้วนดังต่อไปนี้';
+
+    document.getElementById('section-1-title').textContent = isDataLock
+      ? 'ข้อมูลผู้ทำสัญญาและช่องทางการติดต่อ'
+      : 'ข้อมูลผู้ซื้อและช่องทางการติดต่อ';
+
+    // Hide/show ID card sub-parts in Section 2
+    document.getElementById('id-doc-fields-wrap').classList.toggle('hidden', isDataLock);
+    document.getElementById('id-privacy-warning').classList.toggle('hidden', isDataLock);
+    document.getElementById('id-photo-studio-wrap').classList.toggle('hidden', isDataLock);
+    document.getElementById('id-doc-fullname').required = !isDataLock;
+    document.getElementById('verification-date').required = !isDataLock;
+
+    document.getElementById('section-2-title').textContent = isDataLock
+      ? 'ข้อมูลบัญชีธนาคาร / วอลเล็ทของลูกค้า'
+      : 'ข้อมูลสำหรับยืนยันตัวตน & บัญชีที่ใช้โอนเงิน';
+
+    document.getElementById('bank-box-title').textContent = isDataLock
+      ? '🏦 บัญชีธนาคาร / วอลเล็ทที่ใช้ทำรายการซื้อขาย (ชื่อบัญชีต้องตรงกับผู้ทำสัญญาเท่านั้น)'
+      : '🏦 บัญชีธนาคาร / วอลเล็ทที่ใช้โอนเงินชำระค่างวด (ชื่อบัญชีต้องตรงกับบัตรประชาชนเท่านั้น)';
+    document.getElementById('bank-box-sub').textContent = isDataLock
+      ? 'ป้องกันปัญหาการสวมรอย ทางร้านทำรายการเฉพาะบัญชีที่มีชื่อตรงกับชื่อ-นามสกุลจริงของผู้ทำสัญญาในส่วนที่ 1 เท่านั้น'
+      : 'ป้องกันปัญหาการสวมรอยหรือบัญชีม้า ทางร้านรับยอดโอนจากบัญชีที่มีชื่อตรงกับบัตรประชาชนของผู้ซื้อเท่านั้น';
+    document.getElementById('bank-account-name-label').innerHTML = isDataLock
+      ? 'ชื่อ-นามสกุลเจ้าของบัญชี (ต้องตรงกับชื่อผู้ทำสัญญาเท่านั้น) <span class="req-star">*</span>'
+      : 'ชื่อ-นามสกุลเจ้าของบัญชีที่ใช้โอนเงิน (ต้องตรงกับบัตรประชาชนเท่านั้น) <span class="req-star">*</span>';
+    document.getElementById('btn-copy-id-name-to-bank').textContent = isDataLock
+      ? 'ใช้ชื่อเดียวกับผู้ทำสัญญา'
+      : 'ดึงชื่อจากบัตรประชาชน';
+
+    // Hide/show Section 3 (Emergency Contact) & Section 4 (Education)
+    document.getElementById('section-emergency').classList.toggle('hidden', isDataLock);
+    document.getElementById('section-education').classList.toggle('hidden', isDataLock);
+    ['emergency-name', 'emergency-relation', 'emergency-phone', 'emergency-aware'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = !isDataLock;
+    });
+    if (isDataLock) {
+      document.getElementById('minor-age-warning').classList.add('hidden');
+    }
+
+    // Section 5 -> becomes Section 3 in data_lock mode
+    document.getElementById('section-5-num').textContent = isDataLock ? '3' : '5';
+    document.getElementById('section-5-title').textContent = isDataLock
+      ? 'ข้อตกลงห้ามเปลี่ยน/ผูกข้อมูลไอดีและการลงลายมือชื่อ'
+      : 'คำรับรองจากผู้ซื้อและการลงลายมือชื่อ';
+
+    document.getElementById('consent-truth-text').textContent = isDataLock
+      ? 'ข้าพเจ้าขอยืนยันว่าข้อมูลผู้ทำสัญญา ช่องทางการติดต่อ และบัญชีที่แจ้งแก่ร้านค้า Jellybet เป็นความจริงทุกประการ และเป็นผู้ทำรายการซื้อขายไอดีเกมดังกล่าวด้วยตนเอง'
+      : 'ข้าพเจ้าขอยืนยันว่าข้อมูลที่แจ้งแก่ทางร้านเป็นความจริง และเป็นผู้ทำรายการผ่อนชำระด้วยตนเอง ยินยอมให้ทางร้านใช้ข้อมูลที่จำเป็นเพื่อการยืนยันตัวตน ติดต่อเกี่ยวกับยอดผ่อน และดำเนินการตามข้อตกลงการซื้อขายเท่านั้น';
+
+    document.getElementById('consent-no-hijack-text').textContent = isDataLock
+      ? `ข้าพเจ้าตกลงและรับรองว่าจะไม่นำไอดี (Account) ไปเปลี่ยนรหัสผ่าน เปลี่ยนเบอร์/อีเมล ผูกข้อมูลเพิ่มเติม หรือกระทำการใด ๆ เพื่อดึงไอดีคืน ในระหว่างที่ไอดียังเชื่อมกับข้อมูลของข้าพเจ้า โดยสัญญานี้จะสิ้นสุดลงในวันที่เปลี่ยนข้อมูลได้ (${endDateThai})`
+      : 'ข้าพเจ้ารับทราบว่าจะไม่ผูกบัญชีเพิ่มเติม เปลี่ยนแปลงข้อมูลเพื่อยึดไอดี หรือกระทำการใด ๆ ที่ขัดต่อเงื่อนไขระหว่างผ่อนชำระ';
+
+    document.getElementById('sig-pad-label').innerHTML = isDataLock
+      ? 'ลงลายมือชื่อผู้ทำสัญญา (ใช้นิ้วหรือเมาส์เซ็นชื่อในกรอบด้านล่าง) <span class="req-star">*</span>'
+      : 'ลงลายมือชื่อผู้ซื้อ (ใช้นิ้วหรือเมาส์เซ็นชื่อในกรอบด้านล่าง) <span class="req-star">*</span>';
+    document.getElementById('sig-placeholder-text').textContent = isDataLock
+      ? 'เซ็นลายมือชื่อลูกค้าที่นี่'
+      : 'เซ็นลายมือชื่อผู้ซื้อที่นี่';
+    document.getElementById('signer-printed-label').innerHTML = isDataLock
+      ? 'ชื่อผู้ทำสัญญา (ตัวบรรจงใต้ลายเซ็น) <span class="req-star">*</span>'
+      : 'ชื่อผู้ซื้อ (ตัวบรรจงใต้ลายเซ็น) <span class="req-star">*</span>';
+
+    if (state.refreshBankNameMatchHint) {
+      state.refreshBankNameMatchHint();
+    }
+  }
+
   // --- Populate Locked Deal Card for /c/:token ---
   function populateLockedDeal(c) {
     document.getElementById('form-contract-no-badge').textContent = c.contract_no;
-    const hasDeal = Boolean(c.account_code || Number(c.total_price) > 0 || c.account_details);
+    const isDataLock = c.contract_type === 'data_lock';
+    const hasDeal = Boolean(c.account_code || Number(c.total_price) > 0 || c.account_details || c.data_change_date);
     const card = document.getElementById('locked-deal-card');
     if (!hasDeal) {
       card.classList.add('hidden');
@@ -1078,21 +1225,60 @@
     card.classList.remove('hidden');
     document.getElementById('locked-deal-title').textContent = c.account_code
       ? `${c.game_name || 'RoV'} — ${c.account_code}`
-      : (c.game_name || 'รายการผ่อนชำระไอดีเกม RoV');
-    const totalPriceNum = Number(c.total_price || 0);
-    const downPaymentNum = Number(c.down_payment || 0);
-    const downPctStr = totalPriceNum > 0
-      ? ` (${Number(((downPaymentNum / totalPriceNum) * 100).toFixed(2))}%)`
-      : '';
-    document.getElementById('locked-total-price').textContent = `฿${fmtMoney(c.total_price)}`;
-    document.getElementById('locked-down-payment').textContent = `฿${fmtMoney(c.down_payment)}${downPctStr}`;
-    document.getElementById('locked-remaining').textContent = `฿${fmtMoney(c.remaining_balance)}`;
-    document.getElementById('locked-installments').textContent = `${c.installment_count || 1} งวด × ฿${fmtMoney(c.installment_amount)}`;
+      : (c.game_name || 'รายการซื้อขายไอดีเกม');
+
+    const metricsGrid = document.getElementById('locked-metrics-grid');
+    if (isDataLock) {
+      metricsGrid.innerHTML = `
+        <div class="deal-metric">
+          <span class="deal-metric-label">มูลค่าการซื้อขาย</span>
+          <span class="deal-metric-value">฿${fmtMoney(c.total_price)}</span>
+        </div>
+        <div class="deal-metric">
+          <span class="deal-metric-label">เงื่อนไขคุ้มครองไอดี</span>
+          <span class="deal-metric-value" style="font-size:0.94rem;">ห้ามเปลี่ยน / ผูกข้อมูลเพิ่ม</span>
+        </div>
+        <div class="deal-metric" style="grid-column:span 2;">
+          <span class="deal-metric-label">วันสิ้นสุดสัญญา (วันที่เปลี่ยนข้อมูลได้)</span>
+          <span class="deal-metric-value" style="color:var(--pink-700);">${esc(fmtThaiDate(c.data_change_date))}</span>
+        </div>
+      `;
+    } else {
+      const totalPriceNum = Number(c.total_price || 0);
+      const downPaymentNum = Number(c.down_payment || 0);
+      const downPctStr = totalPriceNum > 0
+        ? ` (${Number(((downPaymentNum / totalPriceNum) * 100).toFixed(2))}%)`
+        : '';
+      metricsGrid.innerHTML = `
+        <div class="deal-metric">
+          <span class="deal-metric-label">ราคาซื้อขายรวม</span>
+          <span class="deal-metric-value" id="locked-total-price">฿${fmtMoney(c.total_price)}</span>
+        </div>
+        <div class="deal-metric">
+          <span class="deal-metric-label">เงินดาวน์งวดแรก</span>
+          <span class="deal-metric-value" id="locked-down-payment">฿${fmtMoney(c.down_payment)}${esc(downPctStr)}</span>
+        </div>
+        <div class="deal-metric">
+          <span class="deal-metric-label">ยอดค้างผ่อนชำระ</span>
+          <span class="deal-metric-value" id="locked-remaining">฿${fmtMoney(c.remaining_balance)}</span>
+        </div>
+        <div class="deal-metric">
+          <span class="deal-metric-label">จำนวนงวด / งวดละ</span>
+          <span class="deal-metric-value" id="locked-installments">${esc(c.installment_count || 1)} งวด × ฿${fmtMoney(c.installment_amount)}</span>
+        </div>
+      `;
+    }
 
     const extraParts = [];
-    if (c.payment_schedule) extraParts.push(`<div><strong>รอบการผ่อนชำระ / วันครบกำหนด:</strong> ${esc(c.payment_schedule)}</div>`);
-    if (c.account_details) extraParts.push(`<div><strong>รายละเอียดไอดี:</strong> ${esc(c.account_details)}</div>`);
-    if (c.special_terms) extraParts.push(`<div><strong>เงื่อนไขเพิ่มเติม:</strong> ${esc(c.special_terms)}</div>`);
+    if (!isDataLock && c.payment_schedule) {
+      extraParts.push(`<div><strong>รอบการผ่อนชำระ / วันครบกำหนด:</strong> ${esc(c.payment_schedule)}</div>`);
+    }
+    if (c.account_details) {
+      extraParts.push(`<div><strong>${isDataLock ? 'รายละเอียดไอดี / ข้อมูลที่เชื่อมอยู่' : 'รายละเอียดไอดี'}:</strong> ${esc(c.account_details)}</div>`);
+    }
+    if (c.special_terms) {
+      extraParts.push(`<div><strong>เงื่อนไขเพิ่มเติม:</strong> ${esc(c.special_terms)}</div>`);
+    }
     document.getElementById('locked-extra-details').innerHTML = extraParts.join('');
   }
 
@@ -1140,6 +1326,7 @@
         elHeaderShopSub.textContent = data.shop.shop_contact || 'เอกสารยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์';
         updateIpBadge();
         updateRequireIdBadge();
+        applyContractTypeMode(data.contract);
 
         if (data.contract.status !== 'pending') {
           if (data.locked) {
@@ -1150,6 +1337,7 @@
         } else {
           populateLockedDeal(data.contract);
           restoreFormDraft();
+          if (state.refreshBankNameMatchHint) state.refreshBankNameMatchHint();
           showOnlySection(elFormView);
           requestAnimationFrame(() => state.initSigSize());
         }
@@ -1161,6 +1349,7 @@
 
     // Walk-in mode on `/`
     state.mode = 'walkin';
+    applyContractTypeMode(null);
     try {
       const res = await fetch('/api/public/config');
       const cfg = await res.json();

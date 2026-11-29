@@ -47,7 +47,22 @@
     }
   }
 
-  function statusLabel(status) {
+  function contractTypeLabel(type) {
+    return type === 'data_lock'
+      ? 'สัญญาห้ามเปลี่ยน/ผูกข้อมูล (รอวันเปลี่ยนข้อมูล)'
+      : 'สัญญาผ่อนชำระไอดีเกม';
+  }
+
+  function statusLabel(status, contractType = 'installment') {
+    if (contractType === 'data_lock') {
+      switch (status) {
+        case 'pending': return 'รอลูกค้าลงนาม';
+        case 'signed': return 'มีผลบังคับใช้ (รอวันเปลี่ยนข้อมูล)';
+        case 'completed': return 'สิ้นสุดสัญญา (เปลี่ยนข้อมูลแล้ว)';
+        case 'defaulted': return 'ผิดสัญญา / ระงับสัญญา';
+        default: return status || '-';
+      }
+    }
     switch (status) {
       case 'pending': return 'รอลูกค้าลงนาม';
       case 'signed': return 'ลงนามยืนยันตัวตนแล้ว';
@@ -58,10 +73,116 @@
   }
 
   function renderContractDocumentHtml(c, shopName, includeIdPhoto = true, useRawIdPhoto = false) {
-    const hasDealInfo = Boolean(c.account_code || Number(c.total_price) > 0 || c.account_details);
+    const isDataLock = c.contract_type === 'data_lock';
+    const hasDealInfo = Boolean(c.account_code || Number(c.total_price) > 0 || c.account_details || c.data_change_date);
     const effectiveIp = c.public_ip && c.public_ip !== c.signed_ip
       ? `${c.signed_ip} (Public: ${c.public_ip})`
       : (c.signed_ip || '-');
+
+    const socialGridHtml = (c.contact_facebook || c.contact_line || c.contact_instagram || c.contact_x) ? `
+      <div><span class="doc-kv-label">Facebook :</span> <span class="doc-kv-val">${esc(c.contact_facebook || '-')}</span></div>
+      <div><span class="doc-kv-label">LINE :</span> <span class="doc-kv-val">${esc(c.contact_line || '-')}</span></div>
+      <div><span class="doc-kv-label">Instagram :</span> <span class="doc-kv-val">${esc(c.contact_instagram || '-')}</span></div>
+      <div><span class="doc-kv-label">X (Twitter) :</span> <span class="doc-kv-val">${esc(c.contact_x || '-')}</span></div>
+    ` : `
+      <div><span class="doc-kv-label">ช่องทางติดต่อหลัก :</span> <span class="doc-kv-val">${esc(c.buyer_contact_channel || '-')}</span></div>
+    `;
+
+    if (isDataLock) {
+      const endDateLabel = fmtThaiDate(c.data_change_date);
+      const dataLockDealBlock = hasDealInfo ? `
+        <div class="doc-block">
+          <h3 class="doc-block-title">รายละเอียดไอดีเกมและกำหนดวันสิ้นสุดสัญญา</h3>
+          <div class="doc-kv-grid">
+            <div><span class="doc-kv-label">เกม :</span> <span class="doc-kv-val">${esc(c.game_name || 'RoV (Arena of Valor)')}</span></div>
+            <div><span class="doc-kv-label">รหัส/ชื่อรายการไอดี :</span> <span class="doc-kv-val">${esc(c.account_code || '-')}</span></div>
+            <div><span class="doc-kv-label">มูลค่าการซื้อขาย :</span> <span class="doc-kv-val">฿${fmtMoney(c.total_price)} บาท</span></div>
+            <div><span class="doc-kv-label">วันที่เปลี่ยนข้อมูลได้ (วันสิ้นสุดสัญญา) :</span> <span class="doc-kv-val" style="font-weight:700;color:#8b4a62;">${esc(endDateLabel)}</span></div>
+            ${c.account_details ? `<div class="doc-kv-full"><span class="doc-kv-label">รายละเอียดไอดี / ข้อมูลที่เชื่อมอยู่ :</span> <span class="doc-kv-val">${esc(c.account_details)}</span></div>` : ''}
+            ${c.special_terms ? `<div class="doc-kv-full"><span class="doc-kv-label">เงื่อนไขเพิ่มเติม :</span> <span class="doc-kv-val">${esc(c.special_terms)}</span></div>` : ''}
+          </div>
+        </div>
+      ` : '';
+
+      return `
+        <div class="contract-doc-sheet">
+          <div class="doc-official-header">
+            <div>
+              <div class="doc-shop-badge">${esc(shopName || 'ร้านค้า Jellybet')}</div>
+              <h2 class="doc-main-title">ใบสัญญาสำหรับลูกค้า ร้านค้า Jellybet</h2>
+              <div style="font-size:0.86rem;color:#475569;margin-top:0.2rem;">
+                หนังสือสัญญาข้อตกลงห้ามเปลี่ยนหรือผูกข้อมูลไอดีเกมระหว่างรอวันเปลี่ยนข้อมูล (เพื่อป้องกันการดึงไอดีคืนในระหว่างที่ไอดียังเชื่อมกับข้อมูลของลูกค้า)
+              </div>
+            </div>
+            <div class="doc-meta-right">
+              <div class="doc-status-stamp">${esc(statusLabel(c.status, 'data_lock'))}</div>
+              <div><strong>เลขที่สัญญา:</strong> <span style="font-family:var(--font-mono);">${esc(c.contract_no)}</span></div>
+              <div><strong>วันที่ทำสัญญา:</strong> ${esc(fmtThaiDate(c.signed_at || c.created_at))}</div>
+              <div><strong>วันสิ้นสุดสัญญา:</strong> ${esc(endDateLabel)}</div>
+            </div>
+          </div>
+
+          ${dataLockDealBlock}
+
+          <div class="doc-block">
+            <h3 class="doc-block-title">1. ข้อมูลผู้ทำสัญญาและช่องทางการติดต่อ</h3>
+            <div class="doc-kv-grid">
+              <div><span class="doc-kv-label">ชื่อ-นามสกุลจริง :</span> <span class="doc-kv-val">${esc(c.buyer_fullname || '-')}</span></div>
+              <div><span class="doc-kv-label">ชื่อเล่น :</span> <span class="doc-kv-val">${esc(c.buyer_nickname || '-')}</span></div>
+              <div><span class="doc-kv-label">อายุ :</span> <span class="doc-kv-val">${esc(c.buyer_age ? c.buyer_age + ' ปี' : '-')}</span></div>
+              <div><span class="doc-kv-label">วัน/เดือน/ปีเกิด :</span> <span class="doc-kv-val">${esc(fmtThaiDate(c.buyer_dob))}</span></div>
+              <div><span class="doc-kv-label">เบอร์โทรศัพท์ :</span> <span class="doc-kv-val">${esc(c.buyer_phone || '-')}</span></div>
+              ${socialGridHtml}
+            </div>
+          </div>
+
+          ${(c.bank_name || c.bank_account_no || c.bank_account_name) ? `
+          <div class="doc-block">
+            <h3 class="doc-block-title">2. ข้อมูลบัญชีธนาคาร / วอลเล็ทของลูกค้า</h3>
+            <div class="doc-kv-grid">
+              <div><span class="doc-kv-label">ธนาคาร / ช่องทางที่ใช้ทำรายการ :</span> <span class="doc-kv-val">${esc(c.bank_name || '-')} (${esc(c.bank_account_no || '-')})</span></div>
+              <div><span class="doc-kv-label">ชื่อ-นามสกุลเจ้าของบัญชี :</span> <span class="doc-kv-val">${esc(c.bank_account_name || '-')} (ตรงกับชื่อผู้ทำสัญญา)</span></div>
+            </div>
+          </div>
+          ` : ''}
+
+          <div class="doc-block" style="margin-bottom:0.5rem;">
+            <h3 class="doc-block-title">3. ข้อตกลงห้ามเปลี่ยน/ผูกข้อมูลไอดีและคำรับรองของผู้ทำสัญญา</h3>
+            <p class="doc-terms-text">
+              • ข้าพเจ้าขอยืนยันว่าข้อมูลผู้ทำสัญญา ช่องทางการติดต่อ และบัญชีที่แจ้งแก่ร้านค้า Jellybet เป็นความจริงทุกประการ และเป็นผู้ทำรายการซื้อขายไอดีเกมดังกล่าวด้วยตนเอง
+            </p>
+            <p class="doc-terms-text">
+              • <strong>ข้อตกลงระหว่างที่ไอดียังเชื่อมกับข้อมูลของลูกค้า:</strong> ข้าพเจ้ารับทราบและตกลงว่าจะ <strong>ไม่นำไอดี (Account) ไปเปลี่ยนรหัสผ่าน เปลี่ยนเบอร์โทรศัพท์/อีเมล ผูกบัญชีหรือข้อมูลเพิ่มเติมใด ๆ แจ้งดึงไอดีคืน หรือแทรกแซงการเข้าใช้งานไอดี</strong> ในระหว่างการซื้อขายที่ไอดียังคงเชื่อมโยงกับข้อมูลของข้าพเจ้าโดยเด็ดขาด เพื่อป้องกันปัญหาการดึงไอดีคืน
+            </p>
+            <p class="doc-terms-text">
+              • <strong>การสิ้นสุดสัญญา:</strong> สัญญาฉบับนี้มีผลบังคับใช้ตั้งแต่วันที่ลงนาม และจะสิ้นสุดลงในวันที่สามารถเปลี่ยนข้อมูลไอดีได้ คือวันที่ <strong>${esc(endDateLabel)}</strong> เมื่อได้ดำเนินการเปลี่ยนข้อมูลไอดีเป็นของทางร้าน/ผู้รับสิทธิ์เรียบร้อยแล้ว
+            </p>
+            <p class="doc-terms-text" style="font-weight:600;color:#991b1b;">
+              • หากทำผิดสัญญา นำไอดีไปเปลี่ยนหรือผูกข้อมูล หรือดึงไอดีคืนก่อนสิ้นสุดสัญญา ยินยอมชดใช้ค่าเสียหายเต็มจำนวน และยินยอมให้ร้านนำข้อมูลดังกล่าวบันทึกในระบบ Blacklist และดำเนินคดีตามกฎหมาย
+            </p>
+          </div>
+
+          <div class="doc-signature-row">
+            <div class="doc-electronic-seal">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:0.2rem;">DIGITAL AUDIT &amp; IP RECORD</div>
+              <div>Contract: ${esc(c.contract_no)}</div>
+              <div>IP Address: ${esc(effectiveIp)}</div>
+              <div>Device: ${esc(c.device_summary || '-')}</div>
+              <div>Signed At: ${esc(fmtThaiDateTime(c.signed_at))}</div>
+              <div style="word-break:break-all;">SHA-256: ${esc((c.document_hash || '-').slice(0, 32))}...</div>
+            </div>
+
+            <div class="doc-sig-block">
+              ${c.signature_image ? `<img class="doc-sig-img" src="${c.signature_image}" alt="ลายเซ็นลูกค้า" />` : '<div style="height:64px;"></div>'}
+              <div class="doc-sig-line">
+                <div><strong>ชื่อผู้ทำสัญญา :</strong> (${esc(c.signer_printed_name || c.buyer_fullname || '..........................................')})</div>
+                <div><strong>วันที่ :</strong> ${esc(fmtThaiDate(c.signed_at || c.created_at))}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
 
     const totalPriceNum = Number(c.total_price || 0);
     const downPaymentNum = Number(c.down_payment || 0);
@@ -111,7 +232,7 @@
             </div>
           </div>
           <div class="doc-meta-right">
-            <div class="doc-status-stamp">${esc(statusLabel(c.status))}</div>
+            <div class="doc-status-stamp">${esc(statusLabel(c.status, 'installment'))}</div>
             <div><strong>เลขที่สัญญา:</strong> <span style="font-family:var(--font-mono);">${esc(c.contract_no)}</span></div>
             <div><strong>วันที่ทำสัญญา:</strong> ${esc(fmtThaiDate(c.signed_at || c.created_at))}</div>
           </div>
@@ -127,14 +248,7 @@
             <div><span class="doc-kv-label">อายุ :</span> <span class="doc-kv-val">${esc(c.buyer_age ? c.buyer_age + ' ปี' : '-')}</span></div>
             <div><span class="doc-kv-label">วัน/เดือน/ปีเกิด :</span> <span class="doc-kv-val">${esc(fmtThaiDate(c.buyer_dob))}</span></div>
             <div><span class="doc-kv-label">เบอร์โทรศัพท์ :</span> <span class="doc-kv-val">${esc(c.buyer_phone || '-')}</span></div>
-            ${(c.contact_facebook || c.contact_line || c.contact_instagram || c.contact_x) ? `
-              <div><span class="doc-kv-label">Facebook :</span> <span class="doc-kv-val">${esc(c.contact_facebook || '-')}</span></div>
-              <div><span class="doc-kv-label">LINE :</span> <span class="doc-kv-val">${esc(c.contact_line || '-')}</span></div>
-              <div><span class="doc-kv-label">Instagram :</span> <span class="doc-kv-val">${esc(c.contact_instagram || '-')}</span></div>
-              <div><span class="doc-kv-label">X (Twitter) :</span> <span class="doc-kv-val">${esc(c.contact_x || '-')}</span></div>
-            ` : `
-              <div><span class="doc-kv-label">ช่องทางติดต่อหลัก :</span> <span class="doc-kv-val">${esc(c.buyer_contact_channel || '-')}</span></div>
-            `}
+            ${socialGridHtml}
           </div>
         </div>
 
@@ -445,6 +559,7 @@
     fmtMoney,
     fmtThaiDate,
     fmtThaiDateTime,
+    contractTypeLabel,
     statusLabel,
     detectInAppBrowser,
     openExternalBrowser,

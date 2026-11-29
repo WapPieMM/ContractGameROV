@@ -158,6 +158,8 @@ function normalizeContractRow(row) {
   return {
     ...row,
     id: Number(row.id),
+    contract_type: row.contract_type === 'data_lock' ? 'data_lock' : 'installment',
+    data_change_date: row.data_change_date || '',
     total_price: Number(row.total_price || 0),
     down_payment: Number(row.down_payment || 0),
     remaining_balance: Number(row.remaining_balance || 0),
@@ -238,6 +240,8 @@ async function ensureSupabaseSeeded() {
 }
 
 const EXTRA_FIELDS = [
+  'contract_type',
+  'data_change_date',
   'contact_facebook',
   'contact_line',
   'contact_instagram',
@@ -247,7 +251,7 @@ const EXTRA_FIELDS = [
   'bank_account_name'
 ];
 
-const OPTIONAL_DB_COLUMN_REGEX = /id_card_raw_image|consent_blacklist|contact_facebook|contact_line|contact_instagram|contact_x|bank_name|bank_account_no|bank_account_name/i;
+const OPTIONAL_DB_COLUMN_REGEX = /contract_type|data_change_date|id_card_raw_image|consent_blacklist|contact_facebook|contact_line|contact_instagram|contact_x|bank_name|bank_account_no|bank_account_name/i;
 
 function stripOptionalDbColumns(payload) {
   const out = { ...payload };
@@ -266,15 +270,26 @@ async function saveSupabaseContractSidecar(contractId, payload) {
   if (payload.consent_blacklist) {
     rows.push({ key: `internal:blacklist:${contractId}`, value: '1' });
   }
-  const extraObj = {};
+
+  let existingExtra = {};
+  const { data: prev } = await supabase
+    .from('settings')
+    .select('value')
+    .eq('key', `internal:extra:${contractId}`)
+    .maybeSingle();
+  if (prev && prev.value) {
+    try { existingExtra = JSON.parse(prev.value) || {}; } catch {}
+  }
+
+  const extraObj = { ...existingExtra };
   let hasExtra = false;
   for (const k of EXTRA_FIELDS) {
-    if (payload[k]) {
+    if (payload[k] !== undefined && payload[k] !== '') {
       extraObj[k] = String(payload[k]);
       hasExtra = true;
     }
   }
-  if (hasExtra) {
+  if (hasExtra || Object.keys(extraObj).length > 0) {
     rows.push({ key: `internal:extra:${contractId}`, value: JSON.stringify(extraObj) });
   }
   if (rows.length > 0) {
@@ -318,6 +333,28 @@ async function hydrateSupabaseContractSidecar(row) {
     }
   }
   return out;
+}
+
+async function hydrateSupabaseExtraBatch(rows) {
+  if (!useSupabase || !Array.isArray(rows) || !rows.length) return rows;
+  const need = rows.some((r) => r.contract_type === undefined || r.data_change_date === undefined);
+  if (!need) return rows;
+  const keys = rows.map((r) => `internal:extra:${r.id}`);
+  const { data } = await supabase.from('settings').select('key, value').in('key', keys);
+  if (!data || !data.length) return rows;
+  const map = new Map();
+  for (const item of data) {
+    try { map.set(item.key, JSON.parse(item.value)); } catch {}
+  }
+  return rows.map((r) => {
+    const ext = map.get(`internal:extra:${r.id}`);
+    if (!ext) return r;
+    const merged = { ...r };
+    for (const k of EXTRA_FIELDS) {
+      if (!merged[k] && ext[k]) merged[k] = ext[k];
+    }
+    return merged;
+  });
 }
 
 async function deleteSupabaseContractSidecar(contractId) {
@@ -418,7 +455,8 @@ async function getContractByToken(token, { hydrateMedia = true } = {}) {
       .eq('token', token)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const norm = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
+    const hydrated = await hydrateSupabaseContractSidecar(data);
+    const norm = normalizeContractRow(hydrated);
     return hydrateMedia ? hydrateContractMedia(norm) : norm;
   }
 
@@ -435,14 +473,25 @@ const VERIFY_COLUMNS = [
   'created_at', 'signed_at'
 ].join(', ');
 
+const VERIFY_COLUMNS_EXT = `${VERIFY_COLUMNS}, contract_type, data_change_date`;
+
 async function getContractByNo(contractNo) {
   const upper = String(contractNo || '').trim().toUpperCase();
   if (useSupabase) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('contracts')
-      .select(VERIFY_COLUMNS)
+      .select(VERIFY_COLUMNS_EXT)
       .ilike('contract_no', upper)
       .maybeSingle();
+    if (error && OPTIONAL_DB_COLUMN_REGEX.test(error.message || '')) {
+      const retry = await supabase
+        .from('contracts')
+        .select(VERIFY_COLUMNS)
+        .ilike('contract_no', upper)
+        .maybeSingle();
+      data = retry.data ? await hydrateSupabaseContractSidecar(retry.data) : null;
+      error = retry.error;
+    }
     if (error) throw new Error(error.message);
     return normalizeContractRow(data);
   }
@@ -461,7 +510,7 @@ async function getContractById(id) {
       .eq('id', numId)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const sidecarHydrated = await hydrateSupabaseContractSidecar(normalizeContractRow(data));
+    const sidecarHydrated = normalizeContractRow(await hydrateSupabaseContractSidecar(data));
     return hydrateContractMedia(sidecarHydrated);
   }
 
@@ -502,6 +551,7 @@ async function createContract(record) {
     token: record.token || generateToken(),
     status: record.status || 'pending',
     created_by: record.created_by || 'admin',
+    contract_type: record.contract_type === 'data_lock' ? 'data_lock' : 'installment',
 
     game_name: record.game_name || 'RoV (Arena of Valor)',
     account_code: record.account_code || '',
@@ -513,6 +563,7 @@ async function createContract(record) {
     installment_amount: Number(record.installment_amount || 0),
     paid_installments: Number(record.paid_installments || 0),
     payment_schedule: record.payment_schedule || '',
+    data_change_date: record.data_change_date || '',
     special_terms: record.special_terms || '',
 
     buyer_fullname: record.buyer_fullname || '',
@@ -712,14 +763,23 @@ async function patchContractAdmin(id, updates) {
   };
 
   if (useSupabase) {
-    const { data, error } = await supabase
+    let { error } = await supabase
       .from('contracts')
       .update(payload)
-      .eq('id', numId)
-      .select(LIST_COLUMNS)
-      .single();
+      .eq('id', numId);
+    if (error && OPTIONAL_DB_COLUMN_REGEX.test(error.message || '')) {
+      const fallbackPayload = stripOptionalDbColumns(payload);
+      const retry = await supabase
+        .from('contracts')
+        .update(fallbackPayload)
+        .eq('id', numId);
+      error = retry.error;
+      if (!error) {
+        await saveSupabaseContractSidecar(numId, payload);
+      }
+    }
     if (error) throw new Error(error.message);
-    return normalizeContractRow(data);
+    return getContractById(numId);
   }
 
   const store = readLocalStore();
@@ -796,40 +856,64 @@ const LIST_COLUMNS = [
   'admin_notes', 'created_at', 'signed_at'
 ].join(', ');
 
+const LIST_COLUMNS_EXT = `${LIST_COLUMNS}, contract_type, data_change_date`;
+
 function sanitizePostgrestTerm(raw) {
   return String(raw || '').replace(/[,()%_*\\]/g, ' ').trim();
 }
 
-async function listContracts({ q = '', status = 'all', page = 1, pageSize = 25 } = {}) {
+async function listContracts({ q = '', status = 'all', contractType = 'all', page = 1, pageSize = 25 } = {}) {
   const safePage = Math.max(1, parseInt(page, 10) || 1);
   const safePageSize = Math.min(100, Math.max(5, parseInt(pageSize, 10) || 25));
   const from = (safePage - 1) * safePageSize;
   const to = from + safePageSize - 1;
 
   if (useSupabase) {
-    let query = supabase
-      .from('contracts')
-      .select(LIST_COLUMNS, { count: 'exact' })
-      .order('id', { ascending: false });
+    const buildQuery = (selectCols, includeTypeFilter) => {
+      let qBuilder = supabase
+        .from('contracts')
+        .select(selectCols, { count: 'exact' })
+        .order('id', { ascending: false });
 
-    if (status && status !== 'all') {
-      query = query.eq('status', status);
+      if (status && status !== 'all') {
+        qBuilder = qBuilder.eq('status', status);
+      }
+      if (includeTypeFilter && contractType && contractType !== 'all') {
+        qBuilder = qBuilder.eq('contract_type', contractType);
+      }
+
+      const cleanQ = sanitizePostgrestTerm(q);
+      if (cleanQ) {
+        const cols = [
+          'contract_no', 'buyer_fullname', 'buyer_nickname',
+          'buyer_phone', 'buyer_contact_channel', 'account_code',
+          'signed_ip', 'public_ip'
+        ];
+        qBuilder = qBuilder.or(cols.map((col) => `${col}.ilike.%${cleanQ}%`).join(','));
+      }
+      return qBuilder;
+    };
+
+    let { data, error, count } = await buildQuery(LIST_COLUMNS_EXT, true).range(from, to);
+    let usedFallback = false;
+    if (error && OPTIONAL_DB_COLUMN_REGEX.test(error.message || '')) {
+      usedFallback = true;
+      const retry = await buildQuery(LIST_COLUMNS, false).range(from, to);
+      data = retry.data;
+      error = retry.error;
+      count = retry.count;
     }
-
-    const cleanQ = sanitizePostgrestTerm(q);
-    if (cleanQ) {
-      const cols = [
-        'contract_no', 'buyer_fullname', 'buyer_nickname',
-        'buyer_phone', 'buyer_contact_channel', 'account_code',
-        'signed_ip', 'public_ip'
-      ];
-      query = query.or(cols.map((col) => `${col}.ilike.%${cleanQ}%`).join(','));
-    }
-
-    const { data, error, count } = await query.range(from, to);
     if (error) throw new Error(error.message);
 
-    const pageRows = (data || []).map(normalizeContractRow);
+    let hydratedData = data || [];
+    if (usedFallback && hydratedData.length) {
+      hydratedData = await hydrateSupabaseExtraBatch(hydratedData);
+    }
+
+    let pageRows = hydratedData.map(normalizeContractRow);
+    if (usedFallback && contractType && contractType !== 'all') {
+      pageRows = pageRows.filter((r) => r.contract_type === contractType);
+    }
     const total = Number(count || 0);
 
     // Targeted duplicate IP, duplicate phone, and log count lookups ONLY for rows on this page
@@ -916,6 +1000,7 @@ async function listContracts({ q = '', status = 'all', page = 1, pageSize = 25 }
   const queryLower = String(q || '').trim().toLowerCase();
   const filtered = allRows.filter((c) => {
     if (status !== 'all' && c.status !== status) return false;
+    if (contractType !== 'all' && c.contract_type !== contractType) return false;
     if (!queryLower) return true;
     const haystack = [
       c.contract_no,
